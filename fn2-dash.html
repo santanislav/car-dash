@@ -253,6 +253,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
         </div>
         <div class="trim" aria-hidden="true"><i id="hTrimMark" style="left:50%"></i></div>
         <div class="kv"><span>Режим топливной системы</span><span class="val" id="hFuelSys">–</span></div>
+        <div class="kv"><span>Заданная смесь (λ)</span><span class="val" id="hLamCmd">–</span></div>
         <div class="kv"><span id="hO2Label">Датчик кислорода</span><span class="val" id="hO2">–</span></div>
         <div class="kv"><span>Задний датчик кислорода</span><span class="val" id="hO2b">–</span></div>
         <div class="verdict" id="hTrimVerdict">Подключись к машине, чтобы увидеть оценку.</div>
@@ -271,6 +272,13 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
       </div>
 
       <div class="card">
+        <h3>Пропуски зажигания и самопроверка</h3>
+        <p>ЭБУ считает пропуски зажигания в каждом цилиндре и сам проверяет катализатор и датчики кислорода. Пропуски видны здесь задолго до Check Engine.</p>
+        <div class="btn-row"><button class="btn" id="btnM06">Прочитать самопроверку</button></div>
+        <div id="m06Out"></div>
+      </div>
+
+      <div class="card">
         <h3>Впуск и температура</h3>
         <div class="kv"><span>Давление во впуске (MAP)</span><span class="val" id="hMap">–</span></div>
         <div class="kv"><span>Атмосферное давление</span><span class="val" id="hBaro">–</span></div>
@@ -278,6 +286,9 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
         <div class="kv"><span>Температура на впуске</span><span class="val" id="hIat">–</span></div>
         <div class="kv"><span>Охлаждающая жидкость</span><span class="val" id="hCool">–</span></div>
         <div class="kv"><span>Прогрев до 80 °C</span><span class="val" id="hWarm">–</span></div>
+        <div class="kv"><span>Время работы мотора</span><span class="val" id="hRun">–</span></div>
+        <div class="kv"><span>Температура катализатора, расчётная</span><span class="val" id="hCat">–</span></div>
+        <div class="kv"><span>Педаль газа / дроссель</span><span class="val" id="hPedal">–</span></div>
         <p class="note">Время прогрева засекается, если подключиться к холодному мотору. Если зимой он стабильно греется дольше 15–20 минут при обычной езде, стоит проверить термостат.</p>
       </div>
     </div>
@@ -463,7 +474,7 @@ applyTheme();
 
 // ================= state =================
 const blank = () => ({ rpm: 0, speed: 0, throttle: 0, coolant: null, iat: null, load: null, timing: null,
-  stft: null, ltft: null, volt: null, map: null, maf: null, baro: null, fuelSys: null, lambda: null, o2v: null, o2v2: null });
+  stft: null, ltft: null, volt: null, map: null, maf: null, baro: null, fuelSys: null, lambda: null, o2v: null, o2v2: null, lamCmd: null, cat: null, runSec: null, pedal: null });
 let S = blank();
 let mode = 'off';           // off | demo | live
 let tab = 'drive';
@@ -601,7 +612,14 @@ const ecoDots = [...document.querySelectorAll('.eco-dot')];
 // Педаль: ЭБУ отдаёт открытие дросселя, а на холостых оно не ноль (часто 10–20%).
 // Запоминаем минимум и считаем нажатие относительно него.
 let thrMin = null;
+let pedMin = null, pedMax = null;
 function relThr() {
+  // педаль газа точнее заслонки: у FN2 дроссель электронный, и ЭБУ двигает заслонку по-своему
+  if (S.pedal != null) {
+    if (S.rpm > 500) { pedMin = pedMin == null ? S.pedal : Math.min(pedMin, S.pedal); pedMax = Math.max(pedMax || 0, S.pedal); }
+    const lo = Math.min(pedMin ?? 15, 30), hi = Math.max(pedMax ?? 0, lo + 55);
+    return Math.max(0, Math.min(100, (S.pedal - lo) / (hi - lo) * 100));
+  }
   if (S.rpm > 500 && S.throttle != null) thrMin = thrMin == null ? S.throttle : Math.min(thrMin, S.throttle);
   const m = thrMin == null ? 0 : Math.min(thrMin, 30);
   return Math.max(0, (S.throttle - m) / (100 - m) * 100);
@@ -628,7 +646,8 @@ function ecoScore(g, rec) {
   if (accel > 2.5) pen += 2; else if (accel > 1.5) pen += 1;
   // обогащение: под большой нагрузкой ЭБУ переходит в «открытый цикл» и специально льёт лишнее топливо,
   // чтобы защитить мотор. Энергичный разгон без обогащения не штрафуем — он экономичнее вялого.
-  if (S.fuelSys === 4) pen += 2;
+  // если ЭБУ сообщает заданную лямбду — ловим обогащение по ней (не на прогреве)
+  if (S.lamCmd != null ? S.lamCmd < 0.97 && !(S.coolant != null && S.coolant < 70) : S.fuelSys === 4) pen += 2;
   else if (S.fuelSys == null && t > 85) pen += 1;    // если ЭБУ не сообщает режим — по почти полной педали
   // передача: обороты выше нужного, а передача выше ещё нормально тянет.
   // Считается сама по себе, а не по совету: в режиме «спорт» эконометр остаётся честным.
@@ -828,6 +847,10 @@ function renderHealth() {
   setT('hVac', (S.map == null || S.baro == null) ? null : Math.max(0, S.baro - S.map) + ' кПа');
   setT('hIat', S.iat == null ? null : Math.round(S.iat) + ' °C');
   setT('hCool', S.coolant == null ? null : Math.round(S.coolant) + ' °C');
+  setT('hLamCmd', S.lamCmd == null ? null : 'λ ' + S.lamCmd.toFixed(2) + (S.lamCmd < 0.97 ? ', обогащение' : S.lamCmd > 1.5 ? ', отсечка топлива' : ''));
+  setT('hRun', S.runSec == null ? null : Math.floor(S.runSec / 60) + ' мин ' + (S.runSec % 60) + ' с');
+  setT('hCat', S.cat == null ? null : Math.round(S.cat) + ' °C');
+  setT('hPedal', S.pedal == null ? null : Math.round(relThr()) + '% / ' + Math.round(S.throttle) + '%');
   setT('hWarm', warm.done != null ? warm.done.toFixed(1) + ' мин' : warm.start != null ? 'идёт…' : null);
 }
 function renderTrips() {
@@ -873,7 +896,7 @@ requestAnimationFrame(frame);
 // ================= demo simulator =================
 const ACC = [3300, 2400, 1750, 1300, 1000, 800];
 const sim = {};
-const resetSim = () => Object.assign(sim, { phase: 'idle', t: 0, gear: 1, rpm: 850, coolant: 58 });
+const resetSim = () => { simStart = performance.now(); return Object.assign(sim, { phase: 'idle', t: 0, gear: 1, rpm: 850, coolant: 58 }); };
 const noise = a => (Math.random() - 0.5) * 2 * a;
 function simStep(dt) {
   if (exclusive) return;
@@ -914,7 +937,12 @@ function simStep(dt) {
   S.lambda = S.fuelSys === 2 ? 1 + noise(0.02) : S.fuelSys === 4 && thr > 85 ? 0.86 : S.fuelSys === 4 ? 1.99 : 0.95;
   S.o2v2 = 0.68 + noise(0.03);
   S.volt = 14.1 + noise(0.05);
+  S.pedal = 15 + thr * 0.65;
+  S.lamCmd = S.fuelSys === 4 && thr > 85 ? 0.85 : S.fuelSys === 4 ? 1.99 : cold ? 0.95 : 1.0;
+  S.cat = Math.min(720, 300 + S.rpm / 15 + thr * 2);
+  S.runSec = Math.round((performance.now() - simStart) / 1000);
 }
+let simStart = performance.now();
 
 // ================= ELM327 over BLE =================
 const SERVICES = [0xfff0, 0xffe0, 0x18f0, 0xffb0, 0xfee0, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '0000ae30-0000-1000-8000-00805f9b34fb'];
@@ -1002,6 +1030,10 @@ function applyPid(p, b) {
     case '24': case '34': S.lambda = (A * 256 + B) * 2 / 65536; break;
     case '14': S.o2v = A / 200; break;
     case '15': S.o2v2 = A / 200; break;
+    case '44': S.lamCmd = (A * 256 + B) * 2 / 65536; break;
+    case '3C': S.cat = (A * 256 + B) / 10 - 40; break;
+    case '1F': S.runSec = A * 256 + B; break;
+    case '49': S.pedal = A * 100 / 255; break;
   }
 }
 async function readPid(p) {
@@ -1019,8 +1051,8 @@ async function readPid(p) {
   applyPid(p, b);
 }
 const SLOW = {
-  drive: ['05', '03', '0F', '04', '03', '0E', '06', '03', '07', 'RV'],   // режим топливной системы чаще — для эконометра
-  health: ['06', '07', '03', 'LAM', '15', '33', '05', '0F', 'RV', '0B'],
+  drive: ['05', '44', '11', '0F', '44', '04', '0E', '44', '06', '07', 'RV', '03'],   // заданная лямбда чаще — для эконометра
+  health: ['06', '07', '03', '44', 'LAM', '15', '33', '05', '0F', 'RV', '0B', '3C', '1F', '11'],
   diag: ['05', 'RV', '0F', '03'],
   trips: ['0F', '03', '05', 'RV']
 };
@@ -1056,7 +1088,8 @@ async function pollLoop() {
         if (performance.now() - lastOk > 3000) { await sleep(1000); continue; }
       }
       if (ecuSilent) onEcuBack();
-      const fast = ['0C', '0D', '11', sup('10') ? '10' : '0B'];
+      // при электронном дросселе быстрее всего опрашиваем педаль — это то, чего хочет водитель
+      const fast = ['0C', '0D', supMask && supMask.has('49') ? '49' : '11', sup('10') ? '10' : '0B'];
       for (const p of fast) { if (mode !== 'live' || exclusive) break; await readPid(p); }
       if (mode === 'live' && !exclusive) { const l = SLOW[tab]; await readPid(l[i++ % l.length]); }
     } catch (e) { await sleep(300); }
@@ -1343,7 +1376,7 @@ const PID_RU = {
   '4C': 'Заданная заслонка', '4D': 'Время с горящей лампой', '4E': 'Время после сброса ошибок', '51': 'Тип топлива',
   '52': 'Доля этанола', '5A': 'Относительная педаль', '5C': 'Температура масла', '5E': 'Расход топлива', 'A4': 'Передача'
 };
-const PID_READ = new Set(['01', '03', '04', '05', '06', '07', '0B', '0C', '0D', '0E', '0F', '10', '11', '14', '15', '21', '24', '30', '31', '33', '34']);
+const PID_READ = new Set(['01', '03', '04', '05', '06', '07', '0B', '0C', '0D', '0E', '0F', '10', '11', '14', '15', '1F', '21', '24', '30', '31', '33', '34', '3C', '44', '49']);
 const PID_WANT = { '2F': 'остаток в баке и запас хода', '46': 'температура снаружи', '49': 'педаль газа', '1F': 'время работы мотора',
   '42': 'напряжение по данным ЭБУ', '5C': 'температура масла', '5E': 'точный расход топлива', '3C': 'температура катализатора', 'A4': 'номер передачи' };
 const pidName = p => PID_RU[p] || ('параметр ' + p);
@@ -1490,6 +1523,158 @@ function toggleStyle() {
 $('tGear').addEventListener('click', toggleStyle);
 $('tGear').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStyle(); } });
 showStyle();
+
+// ================= самопроверка ЭБУ (режим 06) =================
+const MID_RU = { '01': 'Датчик кислорода перед катализатором', '02': 'Датчик кислорода после катализатора',
+  '21': 'Катализатор', '81': 'Топливная система', '22': 'Катализатор, банк 2', '31': 'Рециркуляция газов', '35': 'Фазы газораспределения', '39': 'Система улавливания паров',
+  '3D': 'Утечки паров топлива', '41': 'Подогрев датчика кислорода перед катализатором', '42': 'Подогрев датчика кислорода после катализатора',
+  'A1': 'Пропуски зажигания, общие', 'A2': 'Пропуски, цилиндр 1', 'A3': 'Пропуски, цилиндр 2', 'A4': 'Пропуски, цилиндр 3', 'A5': 'Пропуски, цилиндр 4' };
+const TID_RU = { '01': 'Порог «богато → бедно»', '02': 'Порог «бедно → богато»', '03': 'Нижний порог переключения', '04': 'Верхний порог переключения',
+  '05': 'Время переключения «богато → бедно»', '06': 'Время переключения «бедно → богато»', '07': 'Минимальное напряжение', '08': 'Максимальное напряжение',
+  '09': 'Время между переключениями', '0A': 'Период переключения' };
+// единицы для самых частых кодов; для остальных показываем «сырое» значение — проверке на предел это не мешает
+const UAS = { 0x01: [1, ''], 0x0A: [0.122, 'мВ'], 0x0B: [0.001, 'В'], 0x0C: [0.01, 'В'], 0x10: [1, 'мс'], 0x11: [100, 'мс'], 0x12: [1, 'с'],
+  0x14: [1, 'Ом'], 0x20: [1 / 256, ''], 0x24: [1, 'раз'], 0x2F: [0.01, '%'], 0x30: [100 / 65535, '%'] };
+function joinHex(resp) {
+  if (!resp || /NO DATA|\?|ERROR/.test(resp)) return '';
+  let lines = resp.split(/[\r\n]+/).map(l => l.replace(/\s/g, '').toUpperCase()).filter(l => l && !/SEARCHING/.test(l));
+  if (lines.some(l => /^[0-9A-F]:/.test(l))) lines = lines.filter(l => !/^[0-9A-F]{3}$/.test(l)).map(l => l.replace(/^[0-9A-F]:/, ''));
+  return lines.join('');
+}
+function parseM06(hex, mid) {
+  const k = hex.indexOf('46' + mid); if (k < 0) return [];
+  const b = []; for (let i = k + 2; i + 1 < hex.length; i += 2) b.push(parseInt(hex.substr(i, 2), 16));
+  const out = [];
+  for (let i = 0; i + 9 <= b.length; i += 9) {
+    if (hex2(b[i]) !== mid) break;
+    const uas = b[i + 2], signed = uas >= 0x80;
+    const w = j => { let v = b[j] * 256 + b[j + 1]; if (signed && v > 32767) v -= 65536; return v; };
+    out.push({ tid: hex2(b[i + 1]), uas, signed, v: w(i + 3), min: w(i + 5), max: w(i + 7) });
+  }
+  return out;
+}
+function judge(t) {
+  if (t.v === 0 && t.min === 0 && t.max === 0) return ['', 'ещё не выполнялась'];
+  if (t.v < t.min || t.v > t.max) return ['bad', 'не прошла'];
+  const span = t.max - t.min;
+  // запас до ближайшего значимого предела в долях от предела (или от диапазона)
+  // предел «не задан», если стоит крайнее значение диапазона
+  const topLim = t.signed ? t.max < 32767 : t.max < 65535, lowLim = t.signed ? t.min > -32768 : t.min > 0;
+  let m = 1;
+  if (topLim && t.max !== 0) m = Math.min(m, (t.max - t.v) / Math.abs(t.max));
+  if (lowLim && t.min !== 0) m = Math.min(m, (t.v - t.min) / Math.abs(t.min));
+  if (!topLim && !lowLim) return ['', 'справочно, без предела'];
+  return m < 0.1 ? ['watch', 'близко к пределу'] : ['good', 'в норме'];
+}
+function fmtUas(raw, uas) {
+  const u = UAS[uas & 0x7f] || UAS[uas];
+  if (!u) return String(raw);
+  const v = raw * u[0];
+  const a = Math.abs(v);
+  return String(+v.toFixed(a >= 100 ? 0 : a >= 10 ? 1 : 3)) + (u[1] ? ' ' + u[1] : '');
+}
+async function readM06() {
+  const mids = [...(await readBitmap('06', '46'))].sort();
+  const res = [];
+  for (const m of mids) res.push({ mid: m, tests: parseM06(joinHex(await elm.send('06' + m, 4000)), m) });
+  return res;
+}
+async function readM06Demo() {
+  await sleep(1200);
+  const mf = (mid, cur, avg) => ({ mid, tests: [{ tid: '0B', uas: 0x24, signed: false, v: avg, min: 0, max: 65535 }, { tid: '0C', uas: 0x24, signed: false, v: cur, min: 0, max: 65535 }] });
+  return [
+    { mid: '02', tests: [{ tid: '07', uas: 0x0A, v: 410, min: 0, max: 1640 }, { tid: '08', uas: 0x0A, signed: false, v: 6800, min: 4900, max: 65535 }] },
+    { mid: '21', tests: [{ tid: '80', uas: 0x01, v: 40, min: 0, max: 230 }] },
+    mf('A2', 0, 0), mf('A3', 0, 1), mf('A4', 6, 4), mf('A5', 0, 0)
+  ];
+}
+$('btnM06').onclick = async () => {
+  if (mode === 'off') { toast('Сначала подключись к машине или включи демо'); return; }
+  if (exclusive) return;
+  exclusive = true; $('btnM06').disabled = true; $('btnM06').textContent = 'Читаю…';
+  let r = null;
+  try { r = mode === 'live' ? await readM06() : await readM06Demo(); } catch (e) { toast('Чтение прервалось: ' + e.message); }
+  exclusive = false; $('btnM06').disabled = false; $('btnM06').textContent = 'Прочитать самопроверку';
+  if (r) renderM06(r, mode === 'demo');
+};
+let m06Report = '';
+function renderM06(res, demo) {
+  const out = $('m06Out'); out.textContent = '';
+  const add = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; out.appendChild(e); return e; };
+  if (demo) add('div', 'verdict watch', 'Демо: результаты выдуманные.');
+  if (!res.length || res.every(g => !g.tests.length)) { add('div', 'empty', 'ЭБУ не отдал результаты самопроверки.'); return; }
+  const L = ['Honda Civic Type R FN2 (K20Z4) — самопроверка (режим 06)' + (demo ? ' ДЕМО' : '')];
+  let worst = 'good';   // пропуски оцениваются отдельно, в своём разделе
+  renderMisfire(res, add, L);
+  res.forEach(g => {
+    if (!g.tests.length || /^A[2-9]$/.test(g.mid)) return;
+    add('p', 'caps-h', MID_RU[g.mid] || 'Проверка ' + g.mid);
+    g.tests.forEach(t => {
+      const [cls, word] = judge(t);
+      if (cls === 'bad') worst = 'bad'; else if (cls === 'watch' && worst !== 'bad') worst = 'watch';
+      const d = add('div', 'kv');
+      const a = document.createElement('span'); a.textContent = TID_RU[t.tid] || (g.mid === '21' || g.mid === '22' ? 'Проверка эффективности' : 'Тест производителя ' + t.tid);
+      const b = document.createElement('span'); b.className = 'val';
+      b.textContent = `${fmtUas(t.v, t.uas)} · ${word}`;
+      if (cls === 'bad') b.style.color = 'var(--red)'; else if (cls === 'watch') b.style.color = 'var(--amber)'; else if (cls === 'good') b.style.color = 'var(--ok)';
+      d.append(a, b);
+      L.push(`${g.mid}/${t.tid} uas=${hex2(t.uas)} v=${t.v} min=${t.min} max=${t.max} → ${word}`);
+    });
+  });
+  add('div', 'verdict ' + worst, worst === 'good' ? 'Все проверки в пределах нормы.' :
+    worst === 'watch' ? 'Есть результаты близко к пределу. Стоит проверять раз в месяц и следить, не ухудшаются ли.' :
+    'Есть непройденные проверки. Пришли отчёт мне, разберём, что это значит.');
+  m06Report = L.join('\n');
+  const pre = add('pre', 'copy', m06Report);
+  const row = add('div', 'btn-row'); const btn = document.createElement('button'); btn.className = 'btn'; btn.textContent = 'Скопировать для Claude'; row.appendChild(btn);
+  btn.onclick = async () => {
+    try { await navigator.clipboard.writeText(m06Report); toast('Скопировано'); }
+    catch (e) { const sel = getSelection(), rg = document.createRange(); rg.selectNodeContents(pre); sel.removeAllRanges(); sel.addRange(rg); toast('Текст выделен: скопируй его вручную'); }
+  };
+}
+
+// ---- пропуски зажигания по цилиндрам (режим 06, MID A2–A5) ----
+// TID 0C — пропуски за текущую или последнюю поездку, 0B — среднее за последние 10 поездок
+function misfireData(res) {
+  const rows = [];
+  for (let c = 1; c <= 4; c++) {
+    const g = res.find(x => x.mid === 'A' + (c + 1)); if (!g || !g.tests.length) continue;
+    const t = id => { const x = g.tests.find(z => z.tid === id); return x ? x.v : null; };
+    rows.push({ c, cur: t('0C'), avg: t('0B') });
+  }
+  return rows;
+}
+function misfireLevel(res) {
+  const rows = misfireData(res); if (!rows.length) return 'good';
+  const cur = rows.map(r => r.cur || 0), avg = rows.map(r => r.avg || 0);
+  const mx = Math.max(...cur, ...avg); if (mx === 0) return 'good';
+  const total = cur.reduce((a, b) => a + b, 0);
+  return total > 50 || mx > 30 ? 'bad' : 'watch';
+}
+function renderMisfire(res, add, L) {
+  const rows = misfireData(res); if (!rows.length) return;
+  add('p', 'caps-h', 'Пропуски зажигания по цилиндрам');
+  rows.forEach(r => {
+    const d = add('div', 'kv');
+    const a = document.createElement('span'); a.textContent = 'Цилиндр ' + r.c;
+    const b = document.createElement('span'); b.className = 'val';
+    b.textContent = `${r.cur ?? '–'} за поездку · ${r.avg ?? '–'} в среднем`;
+    if ((r.cur || 0) + (r.avg || 0) > 0) b.style.color = 'var(--amber)';
+    d.append(a, b);
+    L.push(`Цилиндр ${r.c}: за поездку ${r.cur}, в среднем ${r.avg}`);
+  });
+  const vals = rows.map(r => (r.cur || 0) + (r.avg || 0)), mx = Math.max(...vals), sum = vals.reduce((a, b) => a + b, 0);
+  let cls = 'good', txt = 'Пропусков нет: свечи, катушки и форсунки работают ровно.';
+  if (mx > 0) {
+    const worst = rows[vals.indexOf(mx)].c;
+    const lone = sum - mx <= mx / 3;
+    cls = misfireLevel(res);
+    txt = lone && mx >= 3
+      ? `Пропуски почти все в цилиндре ${worst}. Обычно виновата его свеча или катушка: их можно поменять местами с соседним цилиндром и посмотреть, переедут ли пропуски.`
+      : 'Есть единичные пропуски. Немного бывает и у исправного мотора, например на холодном запуске. Проверяй раз в пару недель: если растут — пора смотреть свечи и катушки.';
+  }
+  add('div', 'verdict ' + cls, txt);
+}
 
 // ================= fuel calibration & export =================
 $('btnEndTrip').onclick = () => { if (mode !== 'off') endTrip(true); };
