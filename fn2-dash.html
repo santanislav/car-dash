@@ -1,0 +1,1526 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FN2 Dash</title>
+<meta name="claude:search" content="Бортовой дашборд для Honda Civic Type R FN2, который подключается к OBD-адаптеру по Bluetooth. Тахометр с шифт-лайтом и лампой VTEC, эконометр, совет по передаче, диагностика ошибок, здоровье мотора и журнал поездок. Похож на приложения вроде Torque или Car Scanner.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#E7EAEE; --surface:#FFFFFF; --ink:#14171C; --muted:#5A6270; --line:#CBD1D9;
+  --red:#CF101A; --amber:#C97F00; --blue:#2A66CC; --ok:#1F8A4C; --track:#D7DCE3;
+  color-scheme: light;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#11151C; --surface:#1A2029; --ink:#EDF0F4; --muted:#8B94A2; --line:#283040;
+    --red:#F2343D; --amber:#FFB020; --blue:#5B9BFF; --ok:#3CCB7F; --track:#252C38;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#11151C; --surface:#1A2029; --ink:#EDF0F4; --muted:#8B94A2; --line:#283040;
+  --red:#F2343D; --amber:#FFB020; --blue:#5B9BFF; --ok:#3CCB7F; --track:#252C38;
+  color-scheme: dark;
+}
+*,*::before,*::after{box-sizing:inherit}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{
+  height:100%;margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Saira Semi Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;
+  display:flex;flex-direction:column;overflow:hidden;
+  -webkit-tap-highlight-color:transparent;
+}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.pad-x{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
+
+/* header */
+.bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.status{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--muted);min-width:0}
+.status span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}
+.status.live .dot{background:var(--ok)}
+.status.demo .dot{background:var(--amber)}
+.status.err .dot{background:var(--red)}
+.actions{display:flex;gap:6px;flex:none}
+.btn{
+  border:1px solid var(--line);background:var(--surface);border-radius:8px;
+  padding:8px 12px;font-size:15px;font-weight:600;cursor:pointer;min-height:40px;
+}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.danger{color:var(--red);border-color:var(--red);background:transparent}
+.btn:disabled{opacity:.45;cursor:default}
+
+/* views */
+#views{flex:1;min-height:0;position:relative}
+.view{display:none;height:100%;min-height:0}
+.view.active{display:block}
+.scroll{overflow-y:auto;-webkit-overflow-scrolling:touch;padding-top:12px;padding-bottom:16px}
+
+/* tabs */
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--surface)}
+.tabs button{background:none;border:0;padding:11px 4px;font-size:15px;font-weight:600;color:var(--muted);cursor:pointer}
+.tabs button[aria-selected="true"]{color:var(--ink);box-shadow:inset 0 3px 0 var(--red)}
+
+/* drive */
+#view-drive{touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#view-drive.active{display:grid;gap:10px;padding-top:10px;padding-bottom:10px;grid-template-rows:auto 1fr auto}
+.tach-wrap{display:flex;flex-direction:column;align-items:center;min-height:0}
+.leds{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;width:min(100%,520px);margin-bottom:4px}
+.led{height:12px;border-radius:3px;background:var(--track)}
+.led.on.a{background:var(--amber)}
+.led.on.r{background:var(--red)}
+.leds.flash .led{background:var(--red);animation:blink .12s steps(2) infinite}
+@keyframes blink{50%{opacity:.25}}
+#tach{width:min(100%,520px);height:auto;display:block;min-height:0}
+.tick{stroke:var(--muted)}
+.tick.major{stroke:var(--ink)}
+.tick.red{stroke:var(--red)}
+.tlabel{fill:var(--muted);font-size:15px;font-weight:600;text-anchor:middle;dominant-baseline:middle}
+.tlabel.red{fill:var(--red)}
+#rpmText{fill:var(--ink);font-size:56px;font-weight:800;text-anchor:middle;font-variant-numeric:tabular-nums}
+#rpmUnit{fill:var(--muted);font-size:14px;text-anchor:middle}
+#vtecBox{fill:none;stroke:var(--line);stroke-width:1.5}
+#vtecText{fill:var(--line);font-size:16px;font-weight:800;text-anchor:middle;dominant-baseline:middle;letter-spacing:.06em}
+.vtec-on #vtecBox{fill:var(--amber);stroke:var(--amber)}
+.vtec-on #vtecText{fill:#14171C}
+.warn{margin-top:6px;padding:8px 12px;border-radius:8px;font-size:15px;text-align:center;background:color-mix(in srgb,var(--blue) 16%,transparent);max-width:520px}
+.warn[hidden]{display:none}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-content:start;min-height:0}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.tile .k{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .v{font-size:28px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile .v small,.big-num small{font-size:13px;font-weight:400;color:var(--muted);margin-left:3px}
+.tile.big .v{font-size:44px}
+.rec{font-size:.6em;font-weight:800;margin-left:10px;white-space:nowrap}
+.rec.up{color:var(--ok)}
+.rec.down{color:var(--amber)}
+.eco-dot{fill:var(--track)}
+.eco-dot.g{fill:var(--ok)}
+.eco-dot.a{fill:var(--amber)}
+.eco-dot.r{fill:var(--red)}
+.tile.hot .v{color:var(--red)}
+.tile.cold .v{color:var(--blue)}
+.na{color:var(--line)!important}
+.peaks{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:14px;color:var(--muted)}
+.peaks b{color:var(--ink);font-variant-numeric:tabular-nums}
+.link{background:none;border:0;color:var(--blue);font-size:14px;padding:6px 0;cursor:pointer}
+.peaks .link{margin-left:auto}
+
+/* cards */
+.cards{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));align-items:start;max-width:1200px;margin:0 auto}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card h3{margin:0 0 6px;font-size:18px;font-weight:800}
+.card p{margin:6px 0;font-size:15px;color:var(--muted);line-height:1.4}
+.kv{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+.kv:first-of-type{border-top:0}
+.kv .val{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+.big-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 8px}
+.big-num{font-size:34px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
+.big-lbl{font-size:13px;color:var(--muted)}
+.verdict{padding:8px 10px;border-radius:8px;font-size:15px;line-height:1.35;margin-top:8px;background:color-mix(in srgb,var(--muted) 12%,transparent)}
+.verdict.good{background:color-mix(in srgb,var(--ok) 16%,transparent)}
+.verdict.watch{background:color-mix(in srgb,var(--amber) 20%,transparent)}
+.verdict.bad{background:color-mix(in srgb,var(--red) 18%,transparent)}
+.trim{position:relative;height:10px;border-radius:5px;background:var(--track);margin:4px 0 10px}
+.trim::before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--muted)}
+.trim i{position:absolute;top:-2px;width:6px;height:14px;border-radius:3px;background:var(--ink);transform:translateX(-50%);transition:left .3s}
+.btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.spark{width:100%;height:70px;display:block;margin-top:8px}
+.dtc{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:8px 0;border-top:1px solid var(--line)}
+.dtc:first-child{border-top:0}
+.dtc b{font-size:17px;font-variant-numeric:tabular-nums}
+.dtc span{font-size:15px;line-height:1.35}
+.empty{font-size:15px;color:var(--muted);padding:6px 0}
+.mon{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:15px}
+.mon:first-child{border-top:0}
+.mon .ok{color:var(--ok);font-weight:700}
+.mon .no{color:var(--amber);font-weight:700}
+pre.copy{white-space:pre-wrap;font-family:inherit;font-size:14px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0 0;user-select:text;-webkit-user-select:text;max-height:220px;overflow:auto}
+.trip{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.trip:first-child{border-top:0}
+.trip .t1{font-weight:700}
+.trip .t2{color:var(--muted);font-size:14px}
+.trip .t3{font-weight:800;font-size:18px;text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:var(--muted);margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}
+.chip{font-size:13px;padding:3px 8px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+.chip.new{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.chip.miss{color:var(--muted);text-decoration:line-through}
+.caps-h{font-weight:700;color:var(--ink);font-size:15px;margin:12px 0 0}
+
+@media (orientation: landscape){
+  #view-drive.active{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);grid-template-rows:1fr auto}
+  .tach-wrap{grid-row:1;justify-content:center}
+  #tach{max-height:calc(100% - 60px);width:auto;max-width:100%}
+  .tiles{grid-row:1;grid-template-rows:repeat(3,1fr);align-content:stretch}
+  .peaks{grid-column:1 / -1}
+}
+@media (orientation: landscape) and (max-height:460px){
+  .tile .v{font-size:22px}
+  .tile.big .v{font-size:32px}
+  .bar{padding-top:4px;padding-bottom:4px}
+  .btn{min-height:34px;padding:5px 10px}
+  .tabs button{padding:6px 4px}
+  #view-drive.active{gap:6px;padding-top:6px;padding-bottom:6px}
+}
+@media (max-width:380px){
+  .btn{padding:6px 9px;font-size:14px}
+  .tile .v{font-size:24px}
+  .tile.big .v{font-size:36px}
+}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:18px;width:min(92vw,420px)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog h2{margin:0 0 12px;font-size:22px}
+dialog p{font-size:15px;line-height:1.4;color:var(--muted)}
+dialog label{display:block;margin:12px 0 4px;font-weight:600}
+dialog .hint{font-size:13px;color:var(--muted);margin-top:4px}
+dialog input,dialog select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:17px}
+dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+#toast{position:fixed;left:50%;bottom:calc(70px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;font-size:15px;max-width:min(92vw,520px);opacity:0;pointer-events:none;transition:opacity .2s;text-align:center;z-index:20}
+#toast.show{opacity:1}
+@media (prefers-reduced-motion: reduce){
+  .leds.flash .led{animation:none}
+  #toast,.trim i{transition:none}
+}
+</style>
+</head>
+<body>
+<header class="bar pad-x">
+  <div class="status" id="status"><span class="dot"></span><span id="statusText">Не подключено</span></div>
+  <div class="actions">
+    <button id="btnConnect" class="btn primary">Подключить</button>
+    <button id="btnDemo" class="btn">Демо</button>
+    <button id="btnSettings" class="btn" aria-label="Настройки">⚙︎</button>
+  </div>
+</header>
+
+<div id="views">
+  <!-- DRIVE -->
+  <section class="view active pad-x" id="view-drive" aria-label="Езда">
+    <div class="tach-wrap">
+      <div class="leds" id="leds" aria-hidden="true"></div>
+      <svg id="tach" viewBox="0 0 300 236" role="img" aria-label="Тахометр">
+        <g id="ticks"></g>
+        <path id="arcTrack" fill="none" stroke="var(--track)" stroke-width="12"/>
+        <path id="arcValue" fill="none" stroke="var(--blue)" stroke-width="12" pathLength="1000"/>
+        <text id="rpmText" x="150" y="150">0</text>
+        <text id="rpmUnit" x="150" y="172">об/мин</text>
+        <rect id="vtecBox" x="118" y="186" width="64" height="26" rx="5"/>
+        <text id="vtecText" x="150" y="200">VTEC</text>
+        <g id="eco" role="img" aria-label="Эконометр"><circle class="eco-dot" cx="122" cy="226" r="4.5"/><circle class="eco-dot" cx="136" cy="226" r="4.5"/><circle class="eco-dot" cx="150" cy="226" r="4.5"/><circle class="eco-dot" cx="164" cy="226" r="4.5"/><circle class="eco-dot" cx="178" cy="226" r="4.5"/></g>
+      </svg>
+      <div class="warn" id="warn" hidden>Мотор ещё холодный: до прогрева держи обороты ниже 4000</div>
+    </div>
+    <div class="tiles">
+      <div class="tile big"><div class="k">Скорость</div><div class="v" id="vSpeed">0<small>км/ч</small></div></div>
+      <div class="tile big"><div class="k">Передача</div><div class="v"><span id="vGear">–</span><span class="rec" id="vRec"></span></div></div>
+      <div class="tile"><div class="k">Дроссель</div><div class="v" id="vThr">0<small>%</small></div></div>
+      <div class="tile" id="tCool"><div class="k">Охлаждающая</div><div class="v" id="vCool">–</div></div>
+      <div class="tile"><div class="k">Впуск</div><div class="v" id="vIat">–</div></div>
+      <div class="tile"><div class="k">Нагрузка</div><div class="v" id="vLoad">–</div></div>
+      <div class="tile"><div class="k">Опережение</div><div class="v" id="vTiming">–</div></div>
+      <div class="tile"><div class="k">Расход сейчас</div><div class="v" id="vInst">–</div></div>
+      <div class="tile"><div class="k">Бортсеть</div><div class="v" id="vVolt">–</div></div>
+    </div>
+    <footer class="peaks">
+      <span>Максимум за сессию:</span>
+      <span><b id="pkRpm">0</b> об/мин</span>
+      <span><b id="pkSpeed">0</b> км/ч</span>
+      <button class="link" id="btnReset">Сбросить</button>
+    </footer>
+  </section>
+
+  <!-- HEALTH -->
+  <section class="view scroll pad-x" id="view-health" aria-label="Здоровье мотора">
+    <div class="cards">
+      <div class="card">
+        <h3>Смесь и топливные коррекции</h3>
+        <div class="big-row">
+          <div><div class="big-num" id="hStft">–</div><div class="big-lbl">Короткая коррекция</div></div>
+          <div><div class="big-num" id="hLtft">–</div><div class="big-lbl">Долгая коррекция</div></div>
+        </div>
+        <div class="trim" aria-hidden="true"><i id="hTrimMark" style="left:50%"></i></div>
+        <div class="kv"><span>Режим топливной системы</span><span class="val" id="hFuelSys">–</span></div>
+        <div class="kv"><span id="hO2Label">Датчик кислорода</span><span class="val" id="hO2">–</span></div>
+        <div class="kv"><span>Задний датчик кислорода</span><span class="val" id="hO2b">–</span></div>
+        <div class="verdict" id="hTrimVerdict">Подключись к машине, чтобы увидеть оценку.</div>
+      </div>
+
+      <div class="card">
+        <h3>Аккумулятор и зарядка</h3>
+        <div class="big-row">
+          <div><div class="big-num" id="hVolt">–</div><div class="big-lbl">Напряжение сейчас</div></div>
+          <div><div class="big-num" id="hVoltState">–</div><div class="big-lbl" id="hVoltStateLbl">Состояние</div></div>
+        </div>
+        <p>Проверка при запуске покажет, насколько аккумулятор проседает под стартером. Включи зажигание, но не заводи мотор, нажми кнопку и заведи машину в течение 10 секунд.</p>
+        <div class="btn-row"><button class="btn" id="btnBatTest">Проверить запуск</button></div>
+        <svg class="spark" id="batSpark" viewBox="0 0 300 70" preserveAspectRatio="none" hidden></svg>
+        <div id="batResult"></div>
+      </div>
+
+      <div class="card">
+        <h3>Впуск и температура</h3>
+        <div class="kv"><span>Давление во впуске (MAP)</span><span class="val" id="hMap">–</span></div>
+        <div class="kv"><span>Атмосферное давление</span><span class="val" id="hBaro">–</span></div>
+        <div class="kv"><span>Разрежение</span><span class="val" id="hVac">–</span></div>
+        <div class="kv"><span>Температура на впуске</span><span class="val" id="hIat">–</span></div>
+        <div class="kv"><span>Охлаждающая жидкость</span><span class="val" id="hCool">–</span></div>
+        <div class="kv"><span>Прогрев до 80 °C</span><span class="val" id="hWarm">–</span></div>
+        <p class="note">Время прогрева засекается, если подключиться к холодному мотору. Если зимой он стабильно греется дольше 15–20 минут при обычной езде, стоит проверить термостат.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- DIAG -->
+  <section class="view scroll pad-x" id="view-diag" aria-label="Диагностика">
+    <div class="cards">
+      <div class="card">
+        <h3>Ошибки</h3>
+        <div class="kv"><span>Лампа Check Engine</span><span class="val" id="dMil">–</span></div>
+        <div class="kv"><span>Пробег с горящей лампой</span><span class="val" id="dMilKm">–</span></div>
+        <div class="kv"><span>С последнего сброса ошибок</span><span class="val" id="dSinceClr">–</span></div>
+        <div class="btn-row">
+          <button class="btn primary" id="btnScan">Сканировать</button>
+          <button class="btn danger" id="btnClear">Стереть ошибки</button>
+        </div>
+        <div id="dLists"><p>Нажми «Сканировать», чтобы прочитать ошибки и готовность систем.</p></div>
+      </div>
+
+      <div class="card">
+        <h3>Готовность к техосмотру</h3>
+        <p>Мониторы — это самопроверки ЭБУ. После сброса ошибок или отключения аккумулятора они сбрасываются, и машине нужно поездить, чтобы снова их пройти.</p>
+        <div id="dMonitors"><div class="empty">Пока не проверено</div></div>
+        <div class="verdict" id="dReady" hidden></div>
+      </div>
+
+      <div class="card" id="dFFCard" hidden>
+        <h3>Стоп-кадр</h3>
+        <p>Параметры в момент, когда записалась ошибка <b id="dFFCode"></b>.</p>
+        <div id="dFF"></div>
+      </div>
+
+      <div class="card" id="dCopyCard" hidden>
+        <h3>Отчёт для Claude</h3>
+        <p>Скопируй и отправь мне в чат: я расшифрую коды и подскажу, что проверить.</p>
+        <pre class="copy" id="dReport"></pre>
+        <div class="btn-row"><button class="btn" id="btnCopy">Скопировать</button></div>
+      </div>
+
+      <div class="card">
+        <h3>Возможности ЭБУ</h3>
+        <p>Что умеет отдавать компьютер этой машины. Проверка занимает несколько секунд, лучше делать с заведённым мотором.</p>
+        <div class="btn-row"><button class="btn primary" id="btnCaps">Проверить</button></div>
+        <div id="capsOut"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TRIPS -->
+  <section class="view scroll pad-x" id="view-trips" aria-label="Поездки и расход">
+    <div class="cards">
+      <div class="card">
+        <h3>Текущая поездка</h3>
+        <div class="big-row">
+          <div><div class="big-num" id="tAvg">–</div><div class="big-lbl">Средний расход, л/100 км</div></div>
+          <div><div class="big-num" id="tInst">–</div><div class="big-lbl" id="tInstLbl">Сейчас</div></div>
+        </div>
+        <div class="kv"><span>Пробег</span><span class="val" id="tKm">0.0 км</span></div>
+        <div class="kv"><span>В пути</span><span class="val" id="tTime">0 мин</span></div>
+        <div class="kv"><span>Израсходовано</span><span class="val" id="tFuel">0.00 л</span></div>
+        <div class="kv"><span>Средняя скорость</span><span class="val" id="tAvgSpd">–</span></div>
+        <div class="kv"><span>Максимум</span><span class="val" id="tMax">–</span></div>
+        <div class="kv"><span>Экономичность езды</span><span class="val" id="tEco">–</span></div>
+        <div class="btn-row"><button class="btn" id="btnEndTrip">Завершить поездку</button></div>
+        <p class="note" id="tNote">Поездка начинается при подключении и сохраняется в журнал при отключении.</p>
+      </div>
+
+      <div class="card">
+        <h3>Точность расхода</h3>
+        <p>Расход вычисляется по давлению во впуске и оборотам, поэтому это оценка. Чтобы она стала точной, заправляйся до полного и вводи, сколько реально вошло литров.</p>
+        <div class="kv"><span>Насчитано с последней заправки</span><span class="val" id="fSince">0.0 л</span></div>
+        <div class="kv"><span>Поправочный коэффициент</span><span class="val" id="fK">1.00</span></div>
+        <div class="btn-row"><button class="btn" id="btnRefuel">Я заправился до полного</button></div>
+      </div>
+
+      <div class="card">
+        <h3>Журнал поездок</h3>
+        <div class="kv"><span>Всего в журнале</span><span class="val" id="jTotal">–</span></div>
+        <div class="kv"><span>Средний расход по журналу</span><span class="val" id="jAvg">–</span></div>
+        <div id="jList"><div class="empty">Пока пусто. Демо-поездки не сохраняются.</div></div>
+        <div class="btn-row"><button class="btn" id="btnCsv">Скачать CSV</button></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="drive" aria-selected="true">Езда</button>
+  <button role="tab" data-tab="health" aria-selected="false">Здоровье</button>
+  <button role="tab" data-tab="diag" aria-selected="false">Диагностика</button>
+  <button role="tab" data-tab="trips" aria-selected="false">Поездки</button>
+</nav>
+
+<dialog id="dlg">
+  <form method="dialog">
+    <h2>Настройки</h2>
+    <label for="inShift">Обороты переключения</label>
+    <input id="inShift" type="number" inputmode="numeric" min="4000" max="8600" step="100">
+    <div class="hint">На этих оборотах шкала вспыхивает красным. Отсечка K20Z4 около 8200–8300.</div>
+    <label for="inVtec">Порог VTEC</label>
+    <input id="inVtec" type="number" inputmode="numeric" min="3000" max="7000" step="100">
+    <div class="hint">Примерно: точный момент включения зависит от нагрузки. Лампа загорается только при открытом дросселе.</div>
+    <label>Память приложения</label>
+    <div class="hint">Выученные передачи, калибровка расхода, остаток в баке и журнал хранятся в памяти браузера. Если открыть новую версию файла, браузер может считать её другим сайтом и начать с нуля. Перед обновлением сохрани копию, а в новой версии восстанови её.</div>
+    <div class="btn-row" style="margin-top:6px">
+      <button type="button" class="btn" id="btnMemSave">Сохранить копию</button>
+      <button type="button" class="btn" id="btnMemLoad">Восстановить</button>
+    </div>
+    <input type="file" id="inMemFile" accept="application/json,.json" hidden>
+    <label for="inTheme">Тема</label>
+    <select id="inTheme">
+      <option value="auto">Как в системе</option>
+      <option value="dark">Тёмная</option>
+      <option value="light">Светлая</option>
+    </select>
+    <div class="row">
+      <button class="btn" value="cancel">Отмена</button>
+      <button class="btn primary" value="save">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgClear">
+  <form method="dialog">
+    <h2>Стереть ошибки?</h2>
+    <p>Лампа погаснет, но вместе с ошибками сбросятся мониторы готовности. Не делай этого прямо перед техосмотром: пока машина снова не пройдёт самопроверки, проверку она может не пройти.</p>
+    <p>Если причина не устранена, ошибка вернётся. Сначала лучше сохранить отчёт.</p>
+    <div class="row">
+      <button class="btn" value="cancel">Отмена</button>
+      <button class="btn danger" value="ok">Стереть</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgFuel">
+  <form method="dialog">
+    <h2>Заправка до полного</h2>
+    <p id="fuelDlgText"></p>
+    <label for="inLiters">Сколько литров вошло</label>
+    <input id="inLiters" type="number" inputmode="decimal" min="1" max="60" step="0.01">
+    <div class="hint">Коэффициент пересчитается, если с прошлой заправки насчитано хотя бы 5 литров. Счётчик обнулится.</div>
+    <div class="row">
+      <button class="btn" value="cancel">Отмена</button>
+      <button class="btn primary" value="ok">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+// ================= FN2 constants =================
+const MAXR = 9000, REDLINE = 8000;
+const RATIOS = [3.267, 2.130, 1.517, 1.147, 0.921, 0.738];
+const FINAL = 4.765;
+const CIRC = 2.002;        // 225/40R18, м
+const DISP = 1.998;        // K20Z4, л
+const kmh = (rpm, g) => rpm / (RATIOS[g-1] * FINAL) * CIRC * 60 / 1000;
+const rpmAt = (speed, g) => speed * 1000 / 60 / CIRC * RATIOS[g-1] * FINAL;
+
+// ================= storage =================
+const LS = {
+  get(k, d) { try { const s = localStorage.getItem('fn2dash-' + k); return s ? JSON.parse(s) : d; } catch (e) { return d; } },
+  set(k, v) { if (window.__memLock) return; try { localStorage.setItem('fn2dash-' + k, JSON.stringify(v)); if (k !== 'tab' && k !== 'savedAt') localStorage.setItem('fn2dash-savedAt', String(Date.now())); } catch (e) {} }
+};
+const DEF = { shift: 7800, vtec: 5600, theme: 'auto', fuelK: 1, sinceFill: 0 };
+let cfg = { ...DEF, ...LS.get('cfg', {}) };
+const saveCfg = () => LS.set('cfg', cfg);
+function applyTheme() {
+  if (cfg.theme === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', cfg.theme);
+}
+applyTheme();
+
+// ================= state =================
+const blank = () => ({ rpm: 0, speed: 0, throttle: 0, coolant: null, iat: null, load: null, timing: null,
+  stft: null, ltft: null, volt: null, map: null, maf: null, baro: null, fuelSys: null, lambda: null, o2v: null, o2v2: null });
+let S = blank();
+let mode = 'off';           // off | demo | live
+let tab = 'drive';
+let peakRpm = 0, peakSpeed = 0;
+let warm = { start: null, done: null };
+let exclusive = false;      // приостанавливает опрос (тест аккумулятора, сканирование)
+
+const $ = id => document.getElementById(id);
+const toastEl = $('toast'); let toastT;
+function toast(msg, ms = 3500) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), ms); }
+function setStatus(cls, text) { $('status').className = 'status ' + cls; $('statusText').textContent = text; }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmt = (v, d = 0) => (v == null || isNaN(v)) ? null : v.toFixed(d);
+const sign = (v, d = 0) => (v > 0 ? '+' : '') + v.toFixed(d);
+function setV(id, val, unit) {
+  const el = $(id);
+  if (val == null) { el.textContent = '–'; el.classList.add('na'); return; }
+  el.classList.remove('na'); el.textContent = val;
+  if (unit) { const s = document.createElement('small'); s.textContent = unit; el.appendChild(s); }
+}
+function setT(id, txt) { const el = $(id); el.textContent = txt == null ? '–' : txt; el.classList.toggle('na', txt == null); }
+
+// ================= tabs =================
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(t) {
+  tab = t; LS.set('tab', t);
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + t));
+  renderSlow();
+}
+
+// ================= tach =================
+const CX = 150, CY = 140, R = 112, A0 = 150, SW = 240, NS = 'http://www.w3.org/2000/svg';
+function pt(v, r) { const a = (A0 + SW * v / MAXR) * Math.PI / 180; return [CX + r * Math.cos(a), CY + r * Math.sin(a)]; }
+function arcPath(v1, v2, r) {
+  const [x1, y1] = pt(v1, r), [x2, y2] = pt(v2, r);
+  return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${(SW * (v2 - v1) / MAXR) > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+}
+$('arcTrack').setAttribute('d', arcPath(0, MAXR, R));
+$('arcValue').setAttribute('d', arcPath(0, MAXR, R));
+(() => {
+  const g = $('ticks');
+  const red = document.createElementNS(NS, 'path');
+  red.setAttribute('d', arcPath(REDLINE, MAXR, R + 10)); red.setAttribute('fill', 'none');
+  red.setAttribute('stroke', 'var(--red)'); red.setAttribute('stroke-width', '3'); g.appendChild(red);
+  for (let v = 0; v <= MAXR; v += 500) {
+    const major = v % 1000 === 0;
+    const [x1, y1] = pt(v, R - 9), [x2, y2] = pt(v, R - (major ? 22 : 15));
+    const l = document.createElementNS(NS, 'line');
+    l.setAttribute('x1', x1); l.setAttribute('y1', y1); l.setAttribute('x2', x2); l.setAttribute('y2', y2);
+    l.setAttribute('stroke-width', major ? 2.5 : 1.5);
+    l.setAttribute('class', 'tick' + (major ? ' major' : '') + (v >= REDLINE ? ' red' : ''));
+    g.appendChild(l);
+    if (major) {
+      const [tx, ty] = pt(v, R - 34), t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', tx); t.setAttribute('y', ty); t.setAttribute('class', 'tlabel' + (v >= REDLINE ? ' red' : ''));
+      t.textContent = v / 1000; g.appendChild(t);
+    }
+  }
+  for (let i = 0; i < 10; i++) { const d = document.createElement('div'); d.className = 'led ' + (i < 6 ? 'a' : 'r'); $('leds').appendChild(d); }
+})();
+const ledEls = [...$('leds').children];
+
+// ================= calculations =================
+// об/мин на 1 км/ч для каждой передачи FN2 (по передаточным числам и шинам 225/40 R18)
+const GEAR_RPK = RATIOS.map(r => r * FINAL * 1000 / 60 / CIRC);
+const gearTable = () => GEAR_RPK;
+// Номер передачи показываем, только когда отношение оборотов к скорости стабильно
+// полсекунды: значит, сцепление замкнуто, а не идёт переключение.
+let ratioHist = [], stableK = null;
+function trackRatio(now) {
+  if (mode !== 'live' || S.speed < 5 || S.rpm < 700) { ratioHist.length = 0; stableK = null; return; }
+  ratioHist.push({ t: now, k: S.rpm / S.speed });
+  while (ratioHist.length && now - ratioHist[0].t > 700) ratioHist.shift();
+  stableK = null;
+  if (ratioHist.length < 3 || now - ratioHist[0].t < 450) return;
+  let mn = Infinity, mx = 0, sum = 0;
+  for (const h of ratioHist) { mn = Math.min(mn, h.k); mx = Math.max(mx, h.k); sum += h.k; }
+  if ((mx - mn) / mn <= 0.03 + 1 / S.speed) stableK = sum / ratioHist.length;
+}
+function gearGuess() {
+  if (S.speed < 5 || S.rpm < 700) return null;
+  const k = mode === 'demo' ? S.rpm / S.speed : stableK;
+  if (k == null) return null;
+  let best = -1, err = 1;
+  GEAR_RPK.forEach((r, i) => { const e = Math.abs(Math.log(k / r)); if (e < err) { err = e; best = i; } });
+  return err < 0.08 ? best + 1 : null;
+}
+// ---- рекомендованная передача ----
+let recCand = null, recSince = 0, recShown = null;
+function recGear(now) {
+  const thr = relThr();
+  let best = null;
+  if (S.speed >= 12 && S.rpm >= 700 && thr >= 2) {
+    const cold = S.coolant != null && S.coolant < 70;
+    const maxR = cold ? 4000 : cfg.shift - 200;
+    const cand = GEAR_RPK.map((k, i) => ({ g: i + 1, r: S.speed * k })).filter(c => c.r <= maxR);
+    if (cand.length) {
+      if (thr > 70 && !cold) {
+        // атака: передача, где обороты ближе всего к пику K20 (около 7000)
+        best = cand.reduce((a, c) => Math.abs(c.r - 7000) < Math.abs(a.r - 7000) ? c : a).g;
+      } else {
+        // спокойно — самая высокая передача без «тупления»; умеренно — с запасом тяги
+        const minR = thr > 35 ? 2800 : 1800;
+        const ok = cand.filter(c => c.r >= minR);
+        best = ok.length ? ok[ok.length - 1].g : cand[0].g;
+      }
+    }
+  }
+  if (best !== recCand) { recCand = best; recSince = now; recShown = null; }
+  else if (now - recSince > 1200) recShown = best;
+  return recShown;
+}
+// ---- эконометр: 5 баллов ----
+let ecoS = null, curRec = null;
+const ecoDots = [...document.querySelectorAll('.eco-dot')];
+// Педаль: ЭБУ отдаёт открытие дросселя, а на холостых оно не ноль (часто 10–20%).
+// Запоминаем минимум и считаем нажатие относительно него.
+let thrMin = null;
+function relThr() {
+  if (S.rpm > 500 && S.throttle != null) thrMin = thrMin == null ? S.throttle : Math.min(thrMin, S.throttle);
+  const m = thrMin == null ? 0 : Math.min(thrMin, 30);
+  return Math.max(0, (S.throttle - m) / (100 - m) * 100);
+}
+// ускорение в м/с² по скорости за последнюю секунду
+let spdHist = [], accel = 0;
+function trackAccel(now) {
+  if (mode === 'off') { spdHist.length = 0; accel = 0; return; }
+  spdHist.push({ t: now, v: S.speed });
+  while (spdHist.length > 2 && now - spdHist[0].t > 1200) spdHist.shift();
+  const a = spdHist[0], b = spdHist[spdHist.length - 1];
+  accel = b.t - a.t > 600 ? (b.v - a.v) / 3.6 / ((b.t - a.t) / 1000) : 0;
+}
+// Эконометр: 5 баллов минус штрафы. Штрафы складываются, минимум 1.
+function ecoScore(g, rec) {
+  if (mode === 'off' || S.speed < 5) return null;
+  const t = relThr();
+  let pen = 0;
+  // резкое торможение — энергия разгона ушла в тормоза
+  if (accel < -3.5) pen += 2; else if (accel < -2.5) pen += 1;
+  if (t < 3) return Math.max(1, 5 - pen);             // накат: топливо почти не тратится
+  // резкий разгон
+  if (accel > 2.5) pen += 2; else if (accel > 1.5) pen += 1;
+  // обогащение: под большой нагрузкой ЭБУ переходит в «открытый цикл» и специально льёт лишнее топливо,
+  // чтобы защитить мотор. Энергичный разгон без обогащения не штрафуем — он экономичнее вялого.
+  if (S.fuelSys === 4) pen += 2;
+  else if (S.fuelSys == null && t > 85) pen += 1;    // если ЭБУ не сообщает режим — по почти полной педали
+  // передача: можно ехать выше
+  if (rec && g && rec > g) pen += Math.min(2, rec - g);
+  else if (!gearTable() && S.rpm > 2600) pen += S.rpm > 3200 ? 2 : 1;   // пока передачи неизвестны — по оборотам
+  // лишние обороты без активного разгона
+  if (S.rpm > 4000 && t < 70) pen += 1;
+  // высокая скорость: сопротивление воздуха растёт как квадрат скорости
+  if (S.speed > 120) pen += 2; else if (S.speed > 100) pen += 1;
+  return Math.max(1, 5 - pen);
+}
+// Оценка расхода, л/ч. По MAF, если он есть, иначе speed-density по MAP.
+function fuelLph() {
+  if (S.rpm < 300) return 0;
+  let maf = S.maf;
+  if (maf == null) {
+    if (S.map == null) return null;
+    const iat = S.iat == null ? 25 : S.iat;
+    const ve = 0.6 + 0.3 * Math.min(1, S.rpm / 6000);
+    maf = (S.rpm / 120) * DISP * ve * S.map * 28.97 / (8.314 * (iat + 273.15));
+  }
+  if (S.fuelSys === 4 && S.throttle < 2 && S.rpm > 1200) return 0; // отсечка топлива при торможении двигателем
+  const afr = (S.fuelSys === 4 && S.throttle > 60) ? 12.8 : 14.7;
+  return maf / afr * 3600 / 745 * cfg.fuelK;
+}
+
+// ================= trip =================
+const newTrip = () => ({ id: 't' + Date.now().toString(36), start: Date.now(), km: 0, sec: 0, fuel: 0, maxRpm: 0, maxSpeed: 0, ecoSum: 0, ecoT: 0 });
+let trip = newTrip(), tripDemo = false;
+let journal = LS.get('journal', []);
+let jRef = null, jWrite = Promise.resolve();
+// незавершённая поездка с прошлого раза
+(() => { const open = LS.get('openTrip', null); if (open && open.km >= 0.2) addToJournal(open); LS.set('openTrip', null); })();
+function addToJournal(t) {
+  const e = { id: t.id, start: t.start, end: t.end || Date.now(), km: +t.km.toFixed(2), min: Math.round(t.sec / 60), fuel: +t.fuel.toFixed(2),
+    l100: t.km > 0.5 ? +(t.fuel / t.km * 100).toFixed(1) : null, maxRpm: Math.round(t.maxRpm), maxSpeed: Math.round(t.maxSpeed),
+    eco: t.ecoT > 30 ? +(t.ecoSum / t.ecoT).toFixed(1) : null };
+  if (journal.some(j => j.id === e.id)) return;
+  journal.unshift(e); journal = journal.slice(0, 200); LS.set('journal', journal); syncJournal();
+}
+function endTrip(startNew) {
+  if (!tripDemo && trip.km >= 0.2) { trip.end = Date.now(); addToJournal(trip); toast('Поездка сохранена в журнал'); }
+  LS.set('openTrip', null);
+  trip = newTrip(); tripDemo = mode === 'demo';
+  if (!startNew) tripDemo = false;
+  renderSlow();
+}
+let lastTripSave = 0;
+function integrate(dt, now) {
+  if (mode === 'off') return;
+  if (S.rpm > 300) { if (trip.sec === 0) trip.start = Date.now(); trip.sec += dt; }
+  trip.km += S.speed / 3600 * dt;
+  const f = fuelLph();
+  if (f != null) { const l = f / 3600 * dt; trip.fuel += l; if (!tripDemo) cfg.sinceFill += l; }
+  trip.maxRpm = Math.max(trip.maxRpm, S.rpm); trip.maxSpeed = Math.max(trip.maxSpeed, S.speed);
+  if (!tripDemo && now - lastTripSave > 15000) { lastTripSave = now; LS.set('openTrip', trip); saveCfg(); }
+}
+
+// ---- облачная копия журнала (если доступна) ----
+function syncJournal() {
+  if (!jRef) return;
+  const list = journal.slice();
+  jWrite = jWrite.then(() => jRef.set({ list })).catch(() => {});
+}
+(async () => {
+  try {
+    if (!window.claude || !window.claude.use) return;
+    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+    if (!db || !user) return;
+    const uid = await user.id(); if (!uid) return;
+    // ---- облачная копия памяти: передачи, калибровка, бак, настройки ----
+    const sref = db.collection('data/users/' + uid).doc('state');
+    const ssnap = await sref.get();
+    const rs = ssnap.exists ? ssnap.data() : null;
+    if (rs && rs.data && rs.savedAt > memSavedAt() && mode === 'off') { restoreMem(rs.data, rs.savedAt); location.reload(); return; }
+    stateRef = sref; pushMem();
+    const ref = db.collection('data/users/' + uid).doc('trips');
+    const snap = await ref.get();
+    const remote = (snap.exists && Array.isArray(snap.data().list)) ? snap.data().list : [];
+    const byId = new Map();
+    [...remote, ...journal].forEach(e => e && e.id && byId.set(e.id, e));
+    journal = [...byId.values()].sort((a, b) => b.start - a.start).slice(0, 200);
+    LS.set('journal', journal);
+    jRef = ref;
+    if (journal.length !== remote.length) syncJournal();
+    renderSlow();
+  } catch (e) {}
+})();
+
+// ================= render =================
+let dispRpm = 0, lastFrame = performance.now(), lastSlow = 0;
+// расчёты идут по таймеру, а не по кадрам: поездка считается, даже если экран погас
+let lastTick = performance.now();
+setInterval(() => {
+  const now = performance.now(), dt = Math.min(2, (now - lastTick) / 1000); lastTick = now;
+  if (mode === 'demo') simStep(Math.min(dt, 0.1));
+  integrate(dt, now);
+  engineWatch(now);
+  trackAccel(now);
+  curRec = mode === 'off' ? null : recGear(now);
+  const raw = ecoScore(gearGuess(), curRec);
+  // сглаживание ~3 с: одно движение педали не меняет оценку сразу
+  ecoS = raw == null ? null : ecoS == null ? raw : ecoS + (raw - ecoS) * Math.min(1, dt / 3);
+  if (ecoS != null) { trip.ecoSum += ecoS * dt; trip.ecoT += dt; }
+  trackRatio(now);
+  if (S.coolant != null) {
+    if (warm.start == null && warm.done == null && S.coolant < 60) warm.start = Date.now();
+    if (warm.start != null && warm.done == null && S.coolant >= 80) warm.done = (Date.now() - warm.start) / 60000;
+  }
+  if (S.rpm > peakRpm) { peakRpm = S.rpm; $('pkRpm').textContent = Math.round(peakRpm); }
+  if (S.speed > peakSpeed) { peakSpeed = S.speed; $('pkSpeed').textContent = Math.round(peakSpeed); }
+}, 50);
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  if (tab === 'drive') renderDrive(dt);
+  if (now - lastSlow > 300) { lastSlow = now; renderSlow(); }
+  requestAnimationFrame(frame);
+}
+function renderDrive(dt) {
+  dispRpm += (S.rpm - dispRpm) * Math.min(1, dt * (mode === 'live' ? 10 : 20));
+  const frac = Math.max(0, Math.min(1, dispRpm / MAXR)), arc = $('arcValue');
+  arc.setAttribute('stroke-dasharray', `${(frac * 1000).toFixed(1)} 1000`);
+  arc.setAttribute('stroke', dispRpm >= REDLINE ? 'var(--red)' : dispRpm >= cfg.vtec ? 'var(--amber)' : 'var(--blue)');
+  $('rpmText').textContent = Math.round(dispRpm / 10) * 10;
+  const start = cfg.shift - 2000, flash = dispRpm >= cfg.shift;
+  $('leds').classList.toggle('flash', flash);
+  ledEls.forEach((el, i) => el.classList.toggle('on', !flash && dispRpm >= start + i * 200));
+  $('tach').classList.toggle('vtec-on', dispRpm >= cfg.vtec && S.throttle > 50);
+  setV('vSpeed', fmt(S.speed), 'км/ч');
+  const g = gearGuess(); $('vGear').textContent = g ?? (S.speed < 5 && S.rpm > 0 ? 'N' : '–');
+  const rec = curRec;
+  const recEl = $('vRec');
+  if (rec && g && rec !== g) { recEl.textContent = (rec > g ? '↑ ' : '↓ ') + rec; recEl.className = 'rec ' + (rec > g ? 'up' : 'down'); }
+  else { recEl.textContent = ''; recEl.className = 'rec'; }
+  const n = ecoS == null ? 0 : Math.max(1, Math.round(ecoS));
+  const lvl = n >= 4 ? 'g' : n >= 2 ? 'a' : 'r';
+  ecoDots.forEach((d, i) => d.setAttribute('class', 'eco-dot' + (i < n ? ' ' + lvl : '')));
+  $('eco').setAttribute('aria-label', 'Эконометр: ' + n + ' из 5');
+  setV('vThr', fmt(S.throttle), '%');
+  setV('vCool', fmt(S.coolant), '°C');
+  $('tCool').classList.toggle('hot', S.coolant != null && S.coolant >= 105);
+  $('tCool').classList.toggle('cold', S.coolant != null && S.coolant < 70);
+  $('warn').hidden = !(S.coolant != null && S.coolant < 70);
+  setV('vIat', fmt(S.iat), '°C');
+  setV('vLoad', fmt(S.load), '%');
+  setV('vTiming', fmt(S.timing, 1), '°');
+  const f = fuelLph();
+  if (f == null || mode === 'off') setV('vInst', null);
+  else if (S.speed < 5) setV('vInst', f.toFixed(1), 'л/ч');
+  else setV('vInst', Math.min(99, f / S.speed * 100).toFixed(1), 'л/100');
+  setV('vVolt', fmt(S.volt, 1), 'В');
+}
+const FUELSYS = { 1: 'Открытый цикл: прогрев', 2: 'Замкнутый цикл', 4: 'Открытый цикл: нагрузка или сброс газа', 8: 'Открытый цикл: неисправность', 16: 'Замкнутый, датчик под вопросом' };
+function renderSlow() {
+  if (tab === 'health') renderHealth();
+  if (tab === 'trips') renderTrips();
+}
+function renderHealth() {
+  setT('hStft', S.stft == null ? null : sign(S.stft) + '%');
+  setT('hLtft', S.ltft == null ? null : sign(S.ltft) + '%');
+  const sum = (S.stft || 0) + (S.ltft || 0);
+  $('hTrimMark').style.left = (50 + Math.max(-25, Math.min(25, sum)) * 2) + '%';
+  setT('hFuelSys', S.fuelSys == null ? null : (FUELSYS[S.fuelSys] || 'Код ' + S.fuelSys));
+  if (S.lambda != null) { $('hO2Label').textContent = 'Лямбда (широкополосный датчик)'; setT('hO2', 'λ ' + S.lambda.toFixed(2)); }
+  else { $('hO2Label').textContent = 'Передний датчик кислорода'; setT('hO2', S.o2v == null ? null : S.o2v.toFixed(2) + ' В'); }
+  setT('hO2b', S.o2v2 == null ? null : S.o2v2.toFixed(2) + ' В');
+  // вердикт по коррекциям
+  const v = $('hTrimVerdict');
+  if (mode === 'off' || S.ltft == null) { v.className = 'verdict'; v.textContent = 'Подключись к машине, чтобы увидеть оценку.'; }
+  else if (S.coolant != null && S.coolant < 75) { v.className = 'verdict'; v.textContent = 'Мотор ещё не прогрет: оценка коррекций будет точной после 80 °C.'; }
+  else {
+    const lt = Math.abs(S.ltft), tot = Math.abs(sum);
+    const dir = sum > 0 ? 'ЭБУ добавляет топливо: смесь бедная. Частые причины — подсос воздуха, слабый бензонасос, грязные форсунки.' :
+                          'ЭБУ убирает топливо: смесь богатая. Частые причины — подтекающие форсунки, датчик кислорода, высокое давление топлива.';
+    if (lt <= 5 && tot <= 10) { v.className = 'verdict good'; v.textContent = 'Коррекции в норме: смесь в порядке.'; }
+    else if (lt <= 10 && tot <= 15) { v.className = 'verdict watch'; v.textContent = 'Коррекции повышены, стоит понаблюдать. ' + dir; }
+    else { v.className = 'verdict bad'; v.textContent = 'Коррекции большие. ' + dir; }
+  }
+  // напряжение
+  setT('hVolt', S.volt == null ? null : S.volt.toFixed(1) + ' В');
+  let st = null;
+  if (S.volt != null) {
+    if (S.rpm > 500) st = S.volt >= 13.5 && S.volt <= 14.8 ? 'Заряд в норме' : S.volt < 13.5 ? 'Недозаряд' : 'Перезаряд';
+    else st = S.volt >= 12.5 ? 'Заряжен' : S.volt >= 12.2 ? 'Частично' : 'Разряжен';
+  }
+  setT('hVoltState', st); $('hVoltState').style.fontSize = st ? '22px' : '';
+  $('hVoltStateLbl').textContent = S.rpm > 500 ? 'Генератор' : 'Аккумулятор в покое';
+  $('btnBatTest').disabled = mode === 'off' || exclusive;
+  // впуск
+  setT('hMap', S.map == null ? null : S.map + ' кПа');
+  setT('hBaro', S.baro == null ? null : S.baro + ' кПа');
+  setT('hVac', (S.map == null || S.baro == null) ? null : Math.max(0, S.baro - S.map) + ' кПа');
+  setT('hIat', S.iat == null ? null : Math.round(S.iat) + ' °C');
+  setT('hCool', S.coolant == null ? null : Math.round(S.coolant) + ' °C');
+  setT('hWarm', warm.done != null ? warm.done.toFixed(1) + ' мин' : warm.start != null ? 'идёт…' : null);
+}
+function renderTrips() {
+  const avg = trip.km > 0.5 ? trip.fuel / trip.km * 100 : null;
+  setT('tAvg', avg == null ? null : avg.toFixed(1));
+  const f = fuelLph();
+  if (mode === 'off' || f == null) { setT('tInst', null); $('tInstLbl').textContent = 'Сейчас'; }
+  else if (S.speed < 5) { setT('tInst', f.toFixed(1)); $('tInstLbl').textContent = 'Сейчас, л/ч на месте'; }
+  else { setT('tInst', Math.min(99, f / S.speed * 100).toFixed(1)); $('tInstLbl').textContent = 'Сейчас, л/100 км'; }
+  $('tKm').textContent = trip.km.toFixed(1) + ' км';
+  $('tTime').textContent = Math.floor(trip.sec / 60) + ' мин';
+  $('tFuel').textContent = trip.fuel.toFixed(2) + ' л';
+  setT('tAvgSpd', trip.sec > 30 ? (trip.km / (trip.sec / 3600)).toFixed(0) + ' км/ч' : null);
+  setT('tEco', trip.ecoT > 30 ? (trip.ecoSum / trip.ecoT).toFixed(1) + ' из 5' : null);
+  setT('tMax', trip.maxRpm > 0 ? `${Math.round(trip.maxSpeed)} км/ч, ${Math.round(trip.maxRpm)} об/мин` : null);
+  $('tNote').textContent = tripDemo ? 'Это демо-поездка: в журнал она не попадёт.' : 'Поездка начинается при подключении и сохраняется в журнал при отключении.';
+  $('btnEndTrip').disabled = mode === 'off';
+  $('fSince').textContent = cfg.sinceFill.toFixed(1) + ' л';
+  $('fK').textContent = cfg.fuelK.toFixed(2);
+  // журнал
+  const sig = journal.length + ':' + (journal[0] && journal[0].id);
+  if ($('jList').dataset.sig === sig) return;
+  $('jList').dataset.sig = sig;
+  const km = journal.reduce((a, j) => a + j.km, 0), fuel = journal.reduce((a, j) => a + j.fuel, 0);
+  $('jTotal').textContent = journal.length ? `${journal.length} поездок, ${km.toFixed(0)} км` : '–';
+  $('jAvg').textContent = km > 1 ? (fuel / km * 100).toFixed(1) + ' л/100 км' : '–';
+  const list = $('jList'); list.textContent = '';
+  if (!journal.length) { list.innerHTML = '<div class="empty">Пока пусто. Демо-поездки не сохраняются.</div>'; return; }
+  journal.slice(0, 30).forEach(j => {
+    const d = new Date(j.start);
+    const row = document.createElement('div'); row.className = 'trip';
+    const a = document.createElement('div'); a.className = 't1';
+    a.textContent = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    const b = document.createElement('div'); b.className = 't3'; b.textContent = j.l100 == null ? '–' : j.l100.toFixed(1);
+    const c = document.createElement('div'); c.className = 't2'; c.textContent = `${j.km.toFixed(1)} км, ${j.min} мин, до ${j.maxRpm} об/мин` + (j.eco != null ? `, эко ${j.eco.toFixed(1)}` : '');
+    const e = document.createElement('div'); e.className = 't2'; e.style.textAlign = 'right'; e.textContent = 'л/100 км';
+    row.append(a, b, c, e); list.appendChild(row);
+  });
+}
+showTab(LS.get('tab', 'drive'));
+requestAnimationFrame(frame);
+
+// ================= demo simulator =================
+const ACC = [3300, 2400, 1750, 1300, 1000, 800];
+const sim = {};
+const resetSim = () => Object.assign(sim, { phase: 'idle', t: 0, gear: 1, rpm: 850, coolant: 58 });
+const noise = a => (Math.random() - 0.5) * 2 * a;
+function simStep(dt) {
+  if (exclusive) return;
+  sim.t += dt;
+  sim.coolant += (89 - sim.coolant) * dt * 0.04;
+  let thr = 0;
+  if (sim.phase === 'idle') {
+    sim.rpm = 850 + noise(15); S.speed = 0;
+    if (sim.t > 2.5) Object.assign(sim, { phase: 'accel', gear: 1, rpm: 1600, t: 0 });
+  } else if (sim.phase === 'accel') {
+    thr = 100;
+    const limit = sim.coolant < 70 ? 4000 : 7900;
+    sim.rpm += ACC[sim.gear - 1] * dt * (0.8 + 0.4 * Math.sin(sim.rpm / 2000));
+    if (sim.rpm >= limit) {
+      if (sim.gear < 4) { const sp = kmh(sim.rpm, sim.gear); sim.gear++; sim.rpm = rpmAt(sp, sim.gear); }
+      else Object.assign(sim, { phase: 'coast', t: 0 });
+    }
+    S.speed = kmh(sim.rpm, sim.gear);
+  } else if (sim.phase === 'coast') {
+    sim.rpm -= 650 * dt; S.speed = kmh(sim.rpm, sim.gear);
+    if (S.speed < 65) { const sp = S.speed; Object.assign(sim, { gear: 4, rpm: rpmAt(sp, 4), phase: 'cruise', t: 0 }); }
+  } else if (sim.phase === 'cruise') {
+    thr = 14 + noise(2); sim.rpm += noise(8); S.speed = kmh(sim.rpm, sim.gear);
+    if (sim.t > 6) { const sp = S.speed; Object.assign(sim, { gear: 3, rpm: rpmAt(sp, 3), phase: 'accel', t: 0 }); }
+  }
+  const cold = sim.coolant < 70;
+  S.rpm = Math.max(0, sim.rpm + noise(10));
+  S.throttle = Math.max(0, Math.min(100, thr));
+  S.load = Math.min(100, thr * 0.8 + 14 + noise(2));
+  S.timing = thr > 60 ? 14 + S.rpm / 1000 * 2.2 + noise(0.5) : 32 + noise(1.5);
+  S.coolant = sim.coolant;
+  S.iat = 24 + Math.max(0, 20 - S.speed / 8) + noise(0.3);
+  S.fuelSys = cold ? 1 : (thr > 85 || (thr < 1 && S.rpm > 1200 && S.speed > 10)) ? 4 : 2;
+  S.stft = S.fuelSys === 2 ? noise(4) : 0;
+  S.ltft = 3.1;
+  S.baro = 101;
+  S.map = Math.round(thr > 85 ? 98 : thr < 1 ? (S.speed > 10 ? 20 : 31) : 34 + thr * 0.6 + noise(1));
+  S.lambda = S.fuelSys === 2 ? 1 + noise(0.02) : S.fuelSys === 4 && thr > 85 ? 0.86 : S.fuelSys === 4 ? 1.99 : 0.95;
+  S.o2v2 = 0.68 + noise(0.03);
+  S.volt = 14.1 + noise(0.05);
+}
+
+// ================= ELM327 over BLE =================
+const SERVICES = [0xfff0, 0xffe0, 0x18f0, 0xffb0, 0xfee0, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '0000ae30-0000-1000-8000-00805f9b34fb'];
+class Elm {
+  constructor() { this.buf = ''; this.pending = null; this.chain = Promise.resolve(); this.dec = new TextDecoder(); this.enc = new TextEncoder(); }
+  async connect() {
+    this.dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+    this.dev.addEventListener('gattserverdisconnected', () => onDisconnected());
+    const server = await this.dev.gatt.connect();
+    let nAny = null, wAny = null;
+    for (const s of await server.getPrimaryServices()) {
+      let n = null, w = null;
+      for (const c of await s.getCharacteristics()) {
+        if (!n && (c.properties.notify || c.properties.indicate)) n = c;
+        if (!w && (c.properties.write || c.properties.writeWithoutResponse)) w = c;
+      }
+      if (n && w) { this.rx = n; this.tx = w; break; }
+      nAny = nAny || n; wAny = wAny || w;
+    }
+    this.rx = this.rx || nAny; this.tx = this.tx || wAny;
+    if (!this.rx || !this.tx) throw new Error('у адаптера не найден канал данных');
+    await this.rx.startNotifications();
+    this.rx.addEventListener('characteristicvaluechanged', e => this.onData(e.target.value));
+    return this.dev.name || 'адаптер';
+  }
+  onData(dv) {
+    this.buf += this.dec.decode(dv);
+    const i = this.buf.indexOf('>');
+    if (i >= 0 && this.pending) { const out = this.buf.slice(0, i); this.buf = this.buf.slice(i + 1); const p = this.pending; this.pending = null; p(out); }
+  }
+  async write(str) {
+    const data = this.enc.encode(str);
+    for (let i = 0; i < data.length; i += 20) {
+      const chunk = data.slice(i, i + 20);
+      if (this.tx.properties.writeWithoutResponse && this.tx.writeValueWithoutResponse) await this.tx.writeValueWithoutResponse(chunk);
+      else await this.tx.writeValue(chunk);
+    }
+  }
+  send(cmd, timeout = 1500) {
+    const run = () => new Promise(async res => {
+      this.buf = '';
+      const t = setTimeout(() => { this.pending = null; res(''); }, timeout);
+      this.pending = out => { clearTimeout(t); res(out); };
+      try { await this.write(cmd + '\r'); } catch (e) { clearTimeout(t); this.pending = null; res(''); }
+    });
+    const p = this.chain.then(run); this.chain = p.catch(() => {}); return p;
+  }
+  disconnect() { try { this.dev && this.dev.gatt.connected && this.dev.gatt.disconnect(); } catch (e) {} }
+}
+let elm = null, isCan = true, supMask = null, lamPid = null;
+// lastOk — когда ЭБУ последний раз ответил. Если молчит дольше 3 с, значит, зажигание выключено.
+let lastOk = 0, ecuSilent = false, engineOffSince = null, napping = false, liveName = '';
+const unsupported = new Map();
+const sup = p => !supMask || supMask.has(p);
+const hex2 = n => n.toString(16).toUpperCase().padStart(2, '0');
+
+// разбор ответа: строки, начинающиеся с префикса (например «410C» или «420C00»)
+function respBytes(resp, prefix) {
+  for (const line of resp.split(/[\r\n]+/)) {
+    const c = line.replace(/\s/g, '').toUpperCase().replace(/^[0-9A-F]:/, '');
+    if (c.startsWith(prefix)) {
+      const hex = c.slice(prefix.length), out = [];
+      for (let i = 0; i + 1 < hex.length; i += 2) out.push(parseInt(hex.substr(i, 2), 16));
+      if (out.length && !out.some(isNaN)) return out;
+    }
+  }
+  return null;
+}
+function applyPid(p, b) {
+  const [A, B, C, D] = b;
+  switch (p) {
+    case '0C': S.rpm = (A * 256 + B) / 4; break;
+    case '0D': S.speed = A; break;
+    case '11': S.throttle = A * 100 / 255; break;
+    case '05': S.coolant = A - 40; break;
+    case '0F': S.iat = A - 40; break;
+    case '04': S.load = A * 100 / 255; break;
+    case '0E': S.timing = A / 2 - 64; break;
+    case '06': S.stft = (A - 128) * 100 / 128; break;
+    case '07': S.ltft = (A - 128) * 100 / 128; break;
+    case '0B': S.map = A; break;
+    case '10': S.maf = (A * 256 + B) / 100; break;
+    case '33': S.baro = A; break;
+    case '03': S.fuelSys = A; break;
+    case '24': case '34': S.lambda = (A * 256 + B) * 2 / 65536; break;
+    case '14': S.o2v = A / 200; break;
+    case '15': S.o2v2 = A / 200; break;
+  }
+}
+async function readPid(p) {
+  if (p === 'LAM') { if (!lamPid) return; p = lamPid; }
+  if (p === 'RV') { const r = await elm.send('ATRV'); const m = r.match(/(\d{1,2}\.\d)/); if (m) S.volt = parseFloat(m[1]); return; }
+  if (!sup(p) || (unsupported.get(p) || 0) >= 3) return;
+  const r = await elm.send('01' + p);
+  const b = respBytes(r, '41' + p);
+  if (!b) {
+    // «нет данных» считаем отказом параметра, только пока ЭБУ отвечает на другое: иначе это просто выключенное зажигание
+    if (/NO DATA|\?/.test(r) && performance.now() - lastOk < 2000 && p !== '0C' && p !== '0D') unsupported.set(p, (unsupported.get(p) || 0) + 1);
+    return;
+  }
+  lastOk = performance.now();
+  applyPid(p, b);
+}
+const SLOW = {
+  drive: ['05', '03', '0F', '04', '03', '0E', '06', '03', '07', 'RV'],   // режим топливной системы чаще — для эконометра
+  health: ['06', '07', '03', 'LAM', '15', '33', '05', '0F', 'RV', '0B'],
+  diag: ['05', 'RV', '0F', '03'],
+  trips: ['0F', '03', '05', 'RV']
+};
+function onEcuSilent() {
+  ecuSilent = true;
+  S.rpm = 0; S.speed = 0; S.throttle = 0; S.maf = null;
+  setStatus('demo', 'Зажигание выключено: жду');
+}
+function onEcuBack() {
+  ecuSilent = false; setStatus('live', 'Подключено: ' + liveName);
+}
+// Мотор заглушен 30 с — поездка сохраняется. Через 2 мин экрану разрешается погаснуть.
+function engineWatch(now) {
+  if (mode !== 'live') { engineOffSince = null; napping = false; return; }
+  if (!ecuSilent && S.rpm >= 300) {
+    engineOffSince = null;
+    if (napping) { napping = false; keepAwake(); }
+    return;
+  }
+  if (engineOffSince == null) engineOffSince = now;
+  const idle = now - engineOffSince;
+  if (idle > 30000 && (trip.km > 0 || trip.sec > 0)) endTrip(true);
+  if (idle > 120000 && !napping) { napping = true; if (wl) wl.release().catch(() => {}); }
+}
+async function pollLoop() {
+  let i = 0;
+  while (mode === 'live') {
+    if (exclusive) { await sleep(100); continue; }
+    try {
+      if (performance.now() - lastOk > 3000) {
+        if (!ecuSilent) onEcuSilent();
+        await readPid('0C');                         // раз в секунду проверяем, не включили ли зажигание
+        if (performance.now() - lastOk > 3000) { await sleep(1000); continue; }
+      }
+      if (ecuSilent) onEcuBack();
+      const fast = ['0C', '0D', '11', sup('10') ? '10' : '0B'];
+      for (const p of fast) { if (mode !== 'live' || exclusive) break; await readPid(p); }
+      if (mode === 'live' && !exclusive) { const l = SLOW[tab]; await readPid(l[i++ % l.length]); }
+    } catch (e) { await sleep(300); }
+  }
+}
+async function readSupported() {
+  const set = new Set();
+  for (const base of [0x00, 0x20, 0x40]) {
+    const b = respBytes(await elm.send('01' + hex2(base), 3000), '41' + hex2(base));
+    if (!b || b.length < 4) break;
+    for (let i = 0; i < 32; i++) if (b[i >> 3] & (0x80 >> (i & 7))) set.add(hex2(base + i + 1));
+    if (!set.has(hex2(base + 0x20))) break;
+  }
+  supMask = set.size ? set : null;
+  lamPid = sup('24') && supMask ? '24' : sup('34') && supMask ? '34' : '14';
+}
+
+async function connect() {
+  if (!navigator.bluetooth) { toast('Bluetooth здесь недоступен. Открой страницу в Chrome на Android.', 6000); setStatus('err', 'Bluetooth недоступен'); return; }
+  stopDemo();
+  setStatus('', 'Поиск адаптера…');
+  elm = new Elm();
+  try {
+    const name = await elm.connect();
+    setStatus('', 'Инициализация…');
+    await elm.send('ATZ', 3000);
+    for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATAT1', 'ATSP0']) await elm.send(c);
+    const r = await elm.send('0100', 10000);
+    if (!/41\s?00/i.test(r)) {
+      elm.disconnect(); elm = null; setStatus('err', 'ЭБУ не отвечает');
+      toast('Адаптер подключён, но машина не отвечает. Включи зажигание или заведи мотор и попробуй снова.', 7000); return;
+    }
+    const dp = (await elm.send('ATDPN')).replace(/[^0-9A-C]/gi, '').slice(-1);
+    isCan = /[6-9AB]/i.test(dp);
+    await readSupported();
+    S = blank(); unsupported.clear(); warm = { start: null, done: null };
+    mode = 'live'; trip = newTrip(); tripDemo = false;
+    lastOk = performance.now(); ecuSilent = false; engineOffSince = null; napping = false; liveName = name;
+    setStatus('live', 'Подключено: ' + name);
+    $('btnConnect').textContent = 'Отключить';
+    keepAwake(); pollLoop();
+  } catch (e) {
+    elm && elm.disconnect(); elm = null;
+    if (e.name === 'NotFoundError') { setStatus('', 'Не подключено'); toast('Подключение отменено'); }
+    else if (e.name === 'SecurityError') { setStatus('err', 'Bluetooth заблокирован'); toast('Bluetooth заблокирован в этом окне. Открой страницу в Chrome отдельной вкладкой.', 7000); }
+    else { setStatus('err', 'Ошибка подключения'); toast('Не удалось подключиться: ' + e.message, 6000); }
+  }
+}
+function onDisconnected() {
+  if (mode !== 'live') return;
+  endTrip(false); mode = 'off'; exclusive = false; saveCfg();
+  setStatus('err', 'Связь с адаптером потеряна'); $('btnConnect').textContent = 'Подключить';
+}
+function disconnect() {
+  if (mode === 'live') endTrip(false);
+  mode = 'off'; exclusive = false; saveCfg();
+  elm && elm.disconnect(); elm = null;
+  S = blank(); setStatus('', 'Не подключено'); $('btnConnect').textContent = 'Подключить';
+}
+function startDemo() {
+  if (mode === 'live') disconnect();
+  resetSim(); S = blank(); warm = { start: null, done: null };
+  mode = 'demo'; trip = newTrip(); tripDemo = true;
+  setStatus('demo', 'Демо: выдуманные данные'); $('btnDemo').textContent = 'Стоп'; keepAwake();
+}
+function stopDemo() {
+  if (mode !== 'demo') return;
+  mode = 'off'; exclusive = false; trip = newTrip(); tripDemo = false; S = blank();
+  setStatus('', 'Не подключено'); $('btnDemo').textContent = 'Демо';
+}
+
+// ================= battery test =================
+$('btnBatTest').onclick = async () => {
+  if (mode === 'off' || exclusive) return;
+  exclusive = true; $('btnBatTest').disabled = true;
+  $('batResult').innerHTML = '<div class="verdict">Записываю 12 секунд. Заводи мотор.</div>';
+  const pts = [], t0 = performance.now();
+  if (mode === 'demo') { S.rpm = 0; S.speed = 0; }
+  while (performance.now() - t0 < 12000 && mode !== 'off') {
+    const t = (performance.now() - t0) / 1000;
+    let v = null;
+    if (mode === 'live') { const r = await elm.send('ATRV', 800); const m = r.match(/(\d{1,2}\.\d)/); if (m) v = parseFloat(m[1]); }
+    else {
+      v = t < 3 ? 12.55 + noise(0.02) : t < 3.25 ? 12.55 - (t - 3) * 9 : t < 4.4 ? 10.35 + noise(0.25) : t < 5 ? 12.2 : 14.15 + noise(0.04);
+      S.rpm = t < 3 ? 0 : t < 4.4 ? 250 + noise(30) : 1100 - Math.min(250, (t - 4.4) * 60); S.volt = v;
+      await sleep(60);
+    }
+    if (v != null) { pts.push([t, v]); drawSpark(pts); }
+  }
+  exclusive = false;
+  if (mode === 'demo') { sim.phase = 'idle'; sim.t = 0; }
+  showBatResult(pts);
+};
+function drawSpark(pts) {
+  const svg = $('batSpark'); svg.hidden = false;
+  const x = t => t / 12 * 300, y = v => 70 - (Math.max(8, Math.min(15, v)) - 8) / 7 * 66 - 2;
+  svg.innerHTML = `<line x1="0" x2="300" y1="${y(10)}" y2="${y(10)}" stroke="var(--red)" stroke-dasharray="4 4" stroke-width="1"/>` +
+    `<polyline fill="none" stroke="var(--ink)" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts.map(p => x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join(' ')}"/>`;
+}
+function showBatResult(pts) {
+  const out = $('batResult');
+  if (pts.length < 5) { out.innerHTML = '<div class="verdict bad">Не удалось записать напряжение. Попробуй ещё раз.</div>'; return; }
+  const rest = pts.slice(0, 3).reduce((a, p) => a + p[1], 0) / 3;
+  const min = Math.min(...pts.map(p => p[1]));
+  const end = pts.slice(-3).reduce((a, p) => a + p[1], 0) / 3;
+  const started = end > 13.2, cranked = rest - min > 0.8;
+  let cls, txt;
+  if (!cranked) { cls = 'verdict'; txt = 'Просадки не видно: похоже, мотор не заводили во время записи. Если адаптер перезагрузился при запуске, это тоже признак сильной просадки.'; }
+  else if (min >= 10) { cls = 'verdict good'; txt = 'Аккумулятор держит запуск уверенно.'; }
+  else if (min >= 9.6) { cls = 'verdict watch'; txt = 'Просадка заметная. Летом это терпимо, но в мороз аккумулятор может не справиться.'; }
+  else { cls = 'verdict bad'; txt = 'Сильная просадка: аккумулятор слабый. Перед зимой стоит проверить его на нагрузочной вилке.'; }
+  if (started && (end < 13.5 || end > 14.8)) txt += ' Напряжение после запуска вне нормы 13.5–14.8 В: стоит проверить генератор.';
+  out.innerHTML = `<div class="kv"><span>В покое</span><span class="val">${rest.toFixed(2)} В</span></div>` +
+    `<div class="kv"><span>Минимум при запуске</span><span class="val">${min.toFixed(2)} В</span></div>` +
+    `<div class="kv"><span>После запуска</span><span class="val">${started ? end.toFixed(2) + ' В' : '–'}</span></div>` +
+    `<div class="${cls}">${txt}</div>`;
+}
+
+// ================= diagnostics =================
+const DTC_RU = {
+  P0011: 'Распредвал впуска (VTC) опережает больше нормы. Часто — уровень или состояние масла, клапан VTC.',
+  P0106: 'Датчик давления во впуске (MAP): сигнал вне нормы.', P0107: 'Датчик MAP: низкий сигнал.', P0108: 'Датчик MAP: высокий сигнал.',
+  P0112: 'Датчик температуры впуска: низкий сигнал.', P0113: 'Датчик температуры впуска: высокий сигнал или обрыв.',
+  P0117: 'Датчик температуры ОЖ: низкий сигнал.', P0118: 'Датчик температуры ОЖ: высокий сигнал или обрыв.',
+  P0122: 'Датчик положения дросселя: низкий сигнал.', P0123: 'Датчик положения дросселя: высокий сигнал.',
+  P0125: 'Мотор слишком долго выходит на рабочую температуру для замкнутого цикла.',
+  P0128: 'Охлаждающая жидкость ниже нормы: чаще всего залипший открытым термостат.',
+  P0134: 'Передний датчик кислорода: нет активности.', P0135: 'Подогрев переднего датчика кислорода: неисправность.',
+  P0137: 'Задний датчик кислорода: низкое напряжение.', P0138: 'Задний датчик кислорода: высокое напряжение.',
+  P0141: 'Подогрев заднего датчика кислорода: неисправность.',
+  P0171: 'Бедная смесь: подсос воздуха, слабый бензонасос, грязные форсунки.', P0172: 'Богатая смесь.',
+  P0300: 'Случайные пропуски зажигания.', P0301: 'Пропуски зажигания в 1-м цилиндре.', P0302: 'Пропуски зажигания во 2-м цилиндре.',
+  P0303: 'Пропуски зажигания в 3-м цилиндре.', P0304: 'Пропуски зажигания в 4-м цилиндре.',
+  P0325: 'Датчик детонации: неисправность цепи.', P0335: 'Датчик положения коленвала: нет сигнала.',
+  P0340: 'Датчик положения распредвала: неисправность цепи.', P0341: 'Датчик распредвала: сигнал вне нормы.',
+  P0420: 'Эффективность катализатора ниже порога.', P0456: 'EVAP: очень маленькая утечка паров топлива. Часто — крышка бака.',
+  P0497: 'EVAP: низкий поток продувки.', P0505: 'Система холостого хода: неисправность.', P0507: 'Обороты холостого хода выше нормы.',
+  P0562: 'Низкое напряжение бортсети.', P0563: 'Высокое напряжение бортсети.',
+  P1259: 'Система VTEC: неисправность (код Honda). Проверь уровень масла и клапан VTEC.',
+  P1456: 'EVAP: утечка со стороны бака (код Honda). Часто — неплотно закрытая крышка бака.',
+  P2646: 'Реле давления масла VTEC: остаётся «низким». Проверь уровень масла, сетку клапана VTEC.',
+  P2647: 'Реле давления масла VTEC: остаётся «высоким».',
+  P2195: 'Датчик состава смеси застрял в «бедном» положении.', P2196: 'Датчик состава смеси застрял в «богатом» положении.'
+};
+const dtcText = c => DTC_RU[c] || (/^P0/.test(c) ? 'Стандартный код, расшифровки в приложении нет.' : 'Код производителя, расшифровки в приложении нет.');
+function decodeDTC(h4) { const n = parseInt(h4[0], 16); return 'PCBU'[n >> 2] + (n & 3) + h4.slice(1); }
+function parseDTCs(resp, prefix) {
+  if (!resp || /NO DATA/i.test(resp)) return [];
+  let lines = resp.split(/[\r\n]+/).map(l => l.replace(/\s/g, '').toUpperCase()).filter(l => l && !/SEARCHING|BUSINIT/.test(l));
+  const multi = lines.length > 1 && /^[0-9A-F]{3}$/.test(lines[0]);
+  if (multi) lines = [lines.slice(1).map(l => l.replace(/^[0-9A-F]:/, '')).join('')];
+  const codes = new Set();
+  for (const l of lines) {
+    if (!l.startsWith(prefix)) continue;
+    let body = l.slice(prefix.length);
+    if (isCan) { const n = parseInt(body.slice(0, 2), 16); body = body.slice(2, 2 + n * 4); }
+    for (let i = 0; i + 3 < body.length; i += 4) { const h = body.substr(i, 4); if (h !== '0000') codes.add(decodeDTC(h)); }
+  }
+  return [...codes];
+}
+const MON_SPARK = ['Катализатор', 'Подогрев катализатора', 'Система улавливания паров (EVAP)', 'Вторичный воздух', 'Кондиционер', 'Датчики кислорода', 'Подогрев датчиков кислорода', 'Рециркуляция газов / VVT'];
+function parseReadiness(b) {
+  const [A, B, C, D] = b, list = [];
+  [['Пропуски зажигания', 0], ['Топливная система', 1], ['Компоненты', 2]].forEach(([n, bit]) => { if (B & (1 << bit)) list.push([n, !(B & (1 << (bit + 4)))]); });
+  if (!(B & 8)) MON_SPARK.forEach((n, i) => { if (C & (1 << i)) list.push([n, !(D & (1 << i))]); });
+  return { mil: !!(A & 0x80), count: A & 0x7f, list };
+}
+let lastReport = '';
+$('btnScan').onclick = async () => {
+  if (mode === 'off') { toast('Сначала подключись к машине или включи демо'); return; }
+  if (exclusive) return;
+  exclusive = true; $('btnScan').disabled = true; $('btnScan').textContent = 'Сканирую…';
+  let res;
+  try { res = mode === 'live' ? await scanLive() : await scanDemo(); }
+  catch (e) { res = null; toast('Сканирование прервалось: ' + e.message); }
+  exclusive = false; $('btnScan').disabled = false; $('btnScan').textContent = 'Сканировать';
+  if (res) renderScan(res);
+};
+async function scanLive() {
+  const r = { demo: false };
+  const rd = respBytes(await elm.send('0101', 3000), '4101'); r.ready = rd ? parseReadiness(rd) : null;
+  r.stored = parseDTCs(await elm.send('03', 5000), '43');
+  r.pending = parseDTCs(await elm.send('07', 5000), '47');
+  r.perm = parseDTCs(await elm.send('0A', 5000), '4A');
+  const km = async p => { const b = respBytes(await elm.send('01' + p, 2000), '41' + p); return b ? b[0] * 256 + b[1] : null; };
+  r.milKm = sup('21') ? await km('21') : null;
+  r.clrKm = sup('31') ? await km('31') : null;
+  const wu = sup('30') ? respBytes(await elm.send('0130', 2000), '4130') : null; r.warmups = wu ? wu[0] : null;
+  if (r.stored.length) {
+    const ff = {}, get = async p => respBytes(await elm.send('02' + p + '00', 2000), '42' + p + '00');
+    const d = await get('02'); if (d && (d[0] || d[1])) ff.code = decodeDTC(hex2(d[0]) + hex2(d[1]));
+    for (const p of ['05', '0C', '0D', '04', '06', '07', '0B', '11']) { const b = await get(p); if (b) ff[p] = b; }
+    r.ff = Object.keys(ff).length ? ff : null;
+  }
+  return r;
+}
+async function scanDemo() {
+  await sleep(1200);
+  return { demo: true, ready: { mil: true, count: 1, list: [['Пропуски зажигания', true], ['Топливная система', true], ['Компоненты', true], ['Катализатор', true], ['Система улавливания паров (EVAP)', false], ['Датчики кислорода', true], ['Подогрев датчиков кислорода', true]] },
+    stored: ['P1456'], pending: ['P0171'], perm: [], milKm: 37, clrKm: 412, warmups: 18,
+    ff: { code: 'P1456', '05': [129], '0C': [0x0D, 0x48], '0D': [54], '04': [71], '06': [131], '07': [136], '0B': [38], '11': [36] } };
+}
+function renderScan(r) {
+  const rd = r.ready;
+  setT('dMil', rd ? (rd.mil ? 'Горит' : 'Не горит') : null);
+  $('dMil').style.color = rd && rd.mil ? 'var(--red)' : '';
+  setT('dMilKm', r.milKm == null ? null : r.milKm + ' км');
+  setT('dSinceClr', r.clrKm == null ? null : r.clrKm + ' км' + (r.warmups != null ? `, ${r.warmups} прогревов` : ''));
+  const box = $('dLists'); box.textContent = '';
+  const group = (title, codes, note) => {
+    const h = document.createElement('p'); h.innerHTML = `<b style="color:var(--ink)">${title}</b> ${note}`; box.appendChild(h);
+    if (!codes.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'Нет'; box.appendChild(e); return; }
+    codes.forEach(c => { const d = document.createElement('div'); d.className = 'dtc'; const b = document.createElement('b'); b.textContent = c; const s = document.createElement('span'); s.textContent = dtcText(c); d.append(b, s); box.appendChild(d); });
+  };
+  if (r.demo) { const p = document.createElement('div'); p.className = 'verdict watch'; p.textContent = 'Демо: коды выдуманные.'; box.appendChild(p); }
+  group('Сохранённые', r.stored, '— из-за них горит лампа');
+  group('Ожидающие', r.pending, '— замечены один раз, ЭБУ ещё проверяет');
+  if (r.perm.length) group('Постоянные', r.perm, '— сотрутся сами, когда ЭБУ убедится, что проблема ушла');
+  // готовность
+  const mons = $('dMonitors'); mons.textContent = '';
+  const rv = $('dReady');
+  if (!rd) { mons.innerHTML = '<div class="empty">ЭБУ не отдал данные о готовности</div>'; rv.hidden = true; }
+  else {
+    rd.list.forEach(([n, ok]) => { const d = document.createElement('div'); d.className = 'mon'; const a = document.createElement('span'); a.textContent = n; const b = document.createElement('span'); b.className = ok ? 'ok' : 'no'; b.textContent = ok ? 'Готов' : 'Не готов'; d.append(a, b); mons.appendChild(d); });
+    const notReady = rd.list.filter(m => !m[1]).length;
+    rv.hidden = false;
+    if (rd.mil) { rv.className = 'verdict bad'; rv.textContent = 'Горит Check Engine: с этим на техосмотре будут вопросы. Сначала разберись с ошибкой.'; }
+    else if (!notReady) { rv.className = 'verdict good'; rv.textContent = 'Все мониторы готовы, лампа не горит.'; }
+    else { rv.className = 'verdict watch'; rv.textContent = `Не готово мониторов: ${notReady}. Обычно хватает пары дней смешанной езды: город, трасса, остывание мотора за ночь.`; }
+  }
+  // стоп-кадр
+  const ffc = $('dFFCard');
+  if (r.ff) {
+    ffc.hidden = false; $('dFFCode').textContent = r.ff.code || '';
+    const f = $('dFF'); f.textContent = '';
+    const rows = [['05', 'Охлаждающая', b => (b[0] - 40) + ' °C'], ['0C', 'Обороты', b => Math.round((b[0] * 256 + b[1]) / 4) + ' об/мин'], ['0D', 'Скорость', b => b[0] + ' км/ч'],
+      ['04', 'Нагрузка', b => Math.round(b[0] * 100 / 255) + '%'], ['11', 'Дроссель', b => Math.round(b[0] * 100 / 255) + '%'], ['0B', 'MAP', b => b[0] + ' кПа'],
+      ['06', 'Короткая коррекция', b => sign((b[0] - 128) * 100 / 128) + '%'], ['07', 'Долгая коррекция', b => sign((b[0] - 128) * 100 / 128) + '%']];
+    rows.forEach(([p, n, fn]) => { if (!r.ff[p]) return; const d = document.createElement('div'); d.className = 'kv'; const a = document.createElement('span'); a.textContent = n; const b = document.createElement('span'); b.className = 'val'; b.textContent = fn(r.ff[p]); d.append(a, b); f.appendChild(d); });
+  } else ffc.hidden = true;
+  // отчёт
+  const L = [];
+  L.push('Honda Civic Type R FN2 (K20Z4), 2010' + (r.demo ? ' — ДЕМО' : ''));
+  L.push('Check Engine: ' + (rd ? (rd.mil ? 'горит' : 'не горит') : 'нет данных'));
+  L.push('Сохранённые: ' + (r.stored.join(', ') || 'нет'));
+  L.push('Ожидающие: ' + (r.pending.join(', ') || 'нет'));
+  if (r.perm.length) L.push('Постоянные: ' + r.perm.join(', '));
+  if (r.milKm != null) L.push('Пробег с лампой: ' + r.milKm + ' км');
+  if (r.clrKm != null) L.push('С последнего сброса: ' + r.clrKm + ' км');
+  if (rd) L.push('Не готовы: ' + (rd.list.filter(m => !m[1]).map(m => m[0]).join(', ') || 'нет'));
+  if (r.ff) L.push('Стоп-кадр ' + (r.ff.code || '') + ': ' + [...$('dFF').children].map(d => d.children[0].textContent + ' ' + d.children[1].textContent).join('; '));
+  if (S.stft != null || S.ltft != null) L.push(`Коррекции сейчас: ${S.stft == null ? '–' : sign(S.stft)}% / ${S.ltft == null ? '–' : sign(S.ltft)}%`);
+  lastReport = L.join('\n');
+  $('dReport').textContent = lastReport; $('dCopyCard').hidden = false;
+}
+$('btnCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(lastReport); toast('Отчёт скопирован'); }
+  catch (e) { const sel = window.getSelection(), rg = document.createRange(); rg.selectNodeContents($('dReport')); sel.removeAllRanges(); sel.addRange(rg); toast('Текст выделен: скопируй его вручную'); }
+};
+$('btnClear').onclick = () => { if (mode === 'off') { toast('Сначала подключись к машине'); return; } $('dlgClear').showModal(); };
+$('dlgClear').addEventListener('close', async () => {
+  if ($('dlgClear').returnValue !== 'ok') return;
+  if (mode === 'demo') { toast('В демо стирать нечего'); return; }
+  exclusive = true;
+  const r = await elm.send('04', 6000);
+  exclusive = false;
+  if (/44/.test(r.replace(/\s/g, ''))) { toast('Ошибки стёрты'); $('btnScan').click(); }
+  else toast('ЭБУ не подтвердил стирание. Попробуй с включённым зажиганием и заглушенным мотором.', 6000);
+});
+
+// ================= возможности ЭБУ =================
+const PID_RU = {
+  '01': 'Статус ошибок и мониторов', '03': 'Режим топливной системы', '04': 'Нагрузка', '05': 'Температура ОЖ',
+  '06': 'Короткая коррекция', '07': 'Долгая коррекция', '08': 'Короткая коррекция, банк 2', '09': 'Долгая коррекция, банк 2',
+  '0A': 'Давление топлива', '0B': 'Давление во впуске (MAP)', '0C': 'Обороты', '0D': 'Скорость', '0E': 'Угол опережения',
+  '0F': 'Температура впуска', '10': 'Расход воздуха (MAF)', '11': 'Положение дросселя', '12': 'Вторичный воздух',
+  '13': 'Расположение датчиков O2', '14': 'Передний датчик O2', '15': 'Задний датчик O2', '16': 'Датчик O2 №3', '17': 'Датчик O2 №4',
+  '1C': 'Стандарт OBD', '1F': 'Время с запуска мотора', '21': 'Пробег с горящей лампой', '24': 'Широкополосный датчик O2',
+  '2C': 'Команда EGR', '2D': 'Ошибка EGR', '2E': 'Продувка адсорбера', '2F': 'Уровень топлива', '30': 'Прогревы после сброса',
+  '31': 'Пробег после сброса ошибок', '32': 'Давление паров в баке', '33': 'Атмосферное давление', '34': 'Широкополосный датчик O2 (ток)',
+  '3C': 'Температура катализатора', '3D': 'Температура катализатора №2', '41': 'Мониторы текущей поездки', '42': 'Напряжение по ЭБУ',
+  '43': 'Абсолютная нагрузка', '44': 'Заданная лямбда', '45': 'Относительный дроссель', '46': 'Температура снаружи',
+  '47': 'Дроссель B', '48': 'Дроссель C', '49': 'Педаль газа D', '4A': 'Педаль газа E', '4B': 'Педаль газа F',
+  '4C': 'Заданная заслонка', '4D': 'Время с горящей лампой', '4E': 'Время после сброса ошибок', '51': 'Тип топлива',
+  '52': 'Доля этанола', '5A': 'Относительная педаль', '5C': 'Температура масла', '5E': 'Расход топлива', 'A4': 'Передача'
+};
+const PID_READ = new Set(['01', '03', '04', '05', '06', '07', '0B', '0C', '0D', '0E', '0F', '10', '11', '14', '15', '21', '24', '30', '31', '33', '34']);
+const PID_WANT = { '2F': 'остаток в баке и запас хода', '46': 'температура снаружи', '49': 'педаль газа', '1F': 'время работы мотора',
+  '42': 'напряжение по данным ЭБУ', '5C': 'температура масла', '5E': 'точный расход топлива', '3C': 'температура катализатора', 'A4': 'номер передачи' };
+const pidName = p => PID_RU[p] || ('параметр ' + p);
+async function readBitmap(mode, resp) {
+  const set = new Set();
+  for (const base of [0x00, 0x20, 0x40, 0x60, 0x80, 0xA0]) {
+    const b = respBytes(await elm.send(mode + hex2(base), 3000), resp + hex2(base));
+    if (!b || b.length < 4) break;
+    for (let i = 0; i < 32; i++) if (b[i >> 3] & (0x80 >> (i & 7))) set.add(hex2(base + i + 1));
+    if (!set.has(hex2(base + 0x20))) break;
+  }
+  ['20', '40', '60', '80', 'A0', 'C0'].forEach(x => set.delete(x));
+  return set;
+}
+function parseVin(resp) {
+  if (!resp || /NO DATA|\?/.test(resp)) return null;
+  const lines = resp.split(/[\r\n]+/).map(l => l.replace(/\s/g, '').toUpperCase()).filter(l => l && !/^[0-9A-F]{3}$/.test(l) && !/SEARCHING/.test(l));
+  let hex = '';
+  if (lines.some(l => /^[0-9A-F]:/.test(l))) {
+    hex = lines.map(l => l.replace(/^[0-9A-F]:/, '')).join('');
+    const k = hex.indexOf('490201'); hex = k >= 0 ? hex.slice(k + 6) : '';
+  } else lines.forEach(l => { if (l.startsWith('4902')) hex += l.slice(6); });
+  let out = '';
+  for (let i = 0; i + 1 < hex.length; i += 2) out += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
+  out = out.replace(/[^A-HJ-NPR-Z0-9]/g, '');
+  return out.length >= 17 ? out.slice(-17) : null;
+}
+async function scanCaps() {
+  const r = { demo: false };
+  r.proto = (await elm.send('ATDP', 2000)).replace(/[\r\n>]+/g, ' ').replace(/^AUTO,\s*/i, '').trim() || null;
+  r.pids = await readBitmap('01', '41');
+  if (r.pids.size) supMask = new Set([...r.pids, ...(supMask || [])]);
+  r.mids = await readBitmap('06', '46');
+  r.vin = parseVin(await elm.send('0902', 6000));
+  return r;
+}
+async function scanCapsDemo() {
+  await sleep(1500);
+  return { demo: true, proto: 'ISO 15765-4 (CAN 11/500)', vin: null,
+    pids: new Set(['01', '03', '04', '05', '06', '07', '0B', '0C', '0D', '0E', '0F', '11', '13', '14', '15', '1C', '1F', '21', '2E', '30', '31', '33', '3C', '41', '42', '43', '44', '45', '47', '49', '4A', '4C']),
+    mids: new Set(['01', '02', '21', '31', '35', '39', '3D', 'A1', 'A2', 'A3', 'A4', 'A5']) };
+}
+let capsReport = '';
+$('btnCaps').onclick = async () => {
+  if (mode === 'off') { toast('Сначала подключись к машине или включи демо'); return; }
+  if (exclusive) return;
+  exclusive = true; $('btnCaps').disabled = true; $('btnCaps').textContent = 'Проверяю…';
+  let r = null;
+  try { r = mode === 'live' ? await scanCaps() : await scanCapsDemo(); }
+  catch (e) { toast('Проверка прервалась: ' + e.message); }
+  exclusive = false; $('btnCaps').disabled = false; $('btnCaps').textContent = 'Проверить';
+  if (r) renderCaps(r);
+};
+function renderCaps(r) {
+  const out = $('capsOut'); out.textContent = '';
+  const add = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; out.appendChild(e); return e; };
+  const kv = (k, v) => { const d = add('div', 'kv'); const a = document.createElement('span'); a.textContent = k; const b = document.createElement('span'); b.className = 'val'; b.textContent = v; d.append(a, b); };
+  const chips = (list, cls) => { const box = add('div', 'chips'); list.forEach(t => { const c = document.createElement('span'); c.className = 'chip ' + (cls || ''); c.textContent = t; box.appendChild(c); }); };
+  if (r.demo) add('div', 'verdict watch', 'Демо: список выдуманный.');
+  kv('Протокол', r.proto || '–');
+  kv('VIN', r.vin || 'не отдаёт');
+  kv('Параметров в реальном времени', String(r.pids.size));
+  const pids = [...r.pids].sort();
+  const fresh = pids.filter(p => !PID_READ.has(p));
+  const want = Object.keys(PID_WANT);
+  add('p', 'caps-h', 'Уже читаем');
+  chips(pids.filter(p => PID_READ.has(p)).map(pidName));
+  add('p', 'caps-h', 'Есть, но пока не читаем');
+  if (fresh.length) chips(fresh.map(p => pidName(p) + (PID_WANT[p] ? ' ★' : '')), 'new'); else add('div', 'empty', 'Нет');
+  const missing = want.filter(p => !r.pids.has(p));
+  if (missing.length) { add('p', 'caps-h', 'Хотелось бы, но ЭБУ не отдаёт'); chips(missing.map(p => PID_WANT[p]), 'miss'); }
+  const mis = ['A2', 'A3', 'A4', 'A5'].filter(m => r.mids.has(m));
+  add('p', 'caps-h', 'Счётчик пропусков зажигания по цилиндрам');
+  add('div', 'verdict ' + (mis.length ? 'good' : ''), mis.length ? `Есть, для ${mis.length} цилиндров. Можно добавить в «Здоровье».` :
+    r.mids.size ? 'Самодиагностика есть, но счётчика пропусков в ней нет.' : 'ЭБУ не отдаёт результаты самодиагностики.');
+  const L = [];
+  L.push('Honda Civic Type R FN2 (K20Z4), 2010' + ' — возможности ЭБУ' + (r.demo ? ' (ДЕМО)' : ''));
+  L.push('Протокол: ' + (r.proto || '–'));
+  L.push('VIN: ' + (r.vin || 'нет'));
+  L.push('Режим 01: ' + pids.join(' '));
+  L.push('Режим 06: ' + ([...r.mids].sort().join(' ') || 'нет'));
+  capsReport = L.join('\n');
+  const pre = add('pre', 'copy', capsReport);
+  const row = add('div', 'btn-row'); const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Скопировать для Claude'; row.appendChild(b);
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(capsReport); toast('Скопировано'); }
+    catch (e) { const sel = getSelection(), rg = document.createRange(); rg.selectNodeContents(pre); sel.removeAllRanges(); sel.addRange(rg); toast('Текст выделен: скопируй его вручную'); }
+  };
+}
+
+// ================= память приложения: копия в файл и в облако =================
+const MEM_PRE = 'fn2dash-', MEM_APP = 'fn2-dash';
+let stateRef = null, pushedAt = 0;
+function memSavedAt() { try { return +localStorage.getItem(MEM_PRE + 'savedAt') || 0; } catch (e) { return 0; } }
+function snapshotMem() {
+  const d = {};
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(MEM_PRE) && !/(savedAt|tab)$/.test(k)) d[k.slice(MEM_PRE.length)] = localStorage.getItem(k); } } catch (e) {}
+  return d;
+}
+function restoreMem(data, at) {
+  window.__memLock = true;   // до перезагрузки ничего не записываем, иначе старое затрёт восстановленное
+  try { Object.keys(data).forEach(k => localStorage.setItem(MEM_PRE + k, data[k])); localStorage.setItem(MEM_PRE + 'savedAt', String(at || Date.now())); } catch (e) {}
+}
+function pushMem() {
+  if (!stateRef) return;
+  const at = memSavedAt(); if (at <= pushedAt) return;
+  pushedAt = at; stateRef.set({ savedAt: at, data: snapshotMem() }).catch(() => { pushedAt = 0; });
+}
+setInterval(pushMem, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') setTimeout(pushMem, 300); });
+$('btnMemSave').onclick = async () => {
+  saveCfg();
+  const json = JSON.stringify({ app: MEM_APP, v: 1, savedAt: Date.now(), data: snapshotMem() });
+  const name = MEM_APP + '-memory-' + new Date().toISOString().slice(0, 10) + '.json';
+  try {
+    const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (dl) { await dl.save({ filename: name, data: json }); return; }
+  } catch (e) { if (e && e.code === 'declined') return; }
+  try {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); toast('Копия сохранена в «Загрузки»');
+  } catch (e) { toast('Сохранить файл здесь не получилось'); }
+};
+$('btnMemLoad').onclick = () => $('inMemFile').click();
+$('inMemFile').onchange = async () => {
+  const f = $('inMemFile').files[0]; $('inMemFile').value = ''; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.app !== MEM_APP || !j.data) { toast('Это копия от другого приложения'); return; }
+    if (mode === 'live') disconnect();
+    restoreMem(j.data, Date.now()); toast('Память восстановлена'); setTimeout(() => location.reload(), 800);
+  } catch (e) { toast('Не удалось прочитать файл копии'); }
+};
+
+// ================= fuel calibration & export =================
+$('btnEndTrip').onclick = () => { if (mode !== 'off') endTrip(true); };
+$('btnRefuel').onclick = () => {
+  $('fuelDlgText').textContent = `С прошлой заправки приложение насчитало ${cfg.sinceFill.toFixed(1)} л.`;
+  $('inLiters').value = ''; $('dlgFuel').showModal();
+};
+$('dlgFuel').addEventListener('close', () => {
+  if ($('dlgFuel').returnValue !== 'ok') return;
+  const real = parseFloat(String($('inLiters').value).replace(',', '.'));
+  if (!(real > 0)) { toast('Введи количество литров'); return; }
+  if (cfg.sinceFill >= 5) {
+    const k = Math.max(0.5, Math.min(2, cfg.fuelK * real / cfg.sinceFill));
+    cfg.fuelK = +k.toFixed(3); toast('Коэффициент обновлён: ' + cfg.fuelK.toFixed(2));
+  } else toast('Насчитано слишком мало для калибровки. Счётчик обнулён.');
+  cfg.sinceFill = 0; saveCfg(); renderSlow();
+});
+$('btnCsv').onclick = async () => {
+  if (!journal.length) { toast('Журнал пока пуст'); return; }
+  const head = 'start,end,km,minutes,fuel_l,l_per_100km,max_rpm,max_speed_kmh';
+  const rows = journal.map(j => [new Date(j.start).toISOString(), new Date(j.end).toISOString(), j.km, j.min, j.fuel, j.l100 ?? '', j.maxRpm, j.maxSpeed].join(','));
+  const csv = [head, ...rows].join('\n'), name = 'fn2-trips.csv';
+  try {
+    const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (dl) { await dl.save({ filename: name, data: csv }); return; }
+  } catch (e) { if (e && e.code === 'declined') return; }
+  try {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { toast('Скачивание здесь недоступно'); }
+};
+
+// ================= wake lock & UI =================
+let wl = null, wlBusy = false, wlWarned = false, wlFails = 0;
+async function keepAwake() {
+  if (mode === 'off' || napping || wl || wlBusy || document.visibilityState !== 'visible') return;
+  if (!('wakeLock' in navigator)) { warnWake('этот браузер не умеет держать экран включённым'); return; }
+  wlBusy = true;
+  try { wl = await navigator.wakeLock.request('screen'); wlFails = 0; wl.addEventListener('release', () => { wl = null; }); }
+  catch (e) { if (++wlFails >= 3) warnWake('телефон не разрешает держать его включённым'); }
+  wlBusy = false;
+}
+function warnWake(why) {
+  if (wlWarned) return; wlWarned = true;
+  toast('Экран может гаснуть: ' + why + '. Выключи режим энергосбережения или включи «Не выключать экран при зарядке».', 8000);
+}
+setInterval(keepAwake, 5000);
+document.addEventListener('pointerdown', keepAwake, { passive: true });
+let lastTap = 0;
+$('view-drive').addEventListener('pointerup', e => {
+  if (e.target.closest('button')) return;
+  const now = performance.now();
+  if (now - lastTap < 350) { lastTap = 0; toggleFullscreen(); } else lastTap = now;
+});
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    else toast('Полный экран здесь недоступен');
+  } catch (e) { toast('Полный экран здесь недоступен. Открой файл в Chrome напрямую.'); }
+}
+document.addEventListener('fullscreenchange', keepAwake);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && mode !== 'off') keepAwake();
+  if (document.visibilityState === 'hidden') { saveCfg(); if (mode === 'live') LS.set('openTrip', trip); }
+});
+$('btnConnect').onclick = () => mode === 'live' ? disconnect() : connect();
+$('btnDemo').onclick = () => mode === 'demo' ? stopDemo() : startDemo();
+$('btnReset').onclick = () => { peakRpm = 0; peakSpeed = 0; $('pkRpm').textContent = '0'; $('pkSpeed').textContent = '0'; };
+const dlg = $('dlg');
+$('btnSettings').onclick = () => { $('inShift').value = cfg.shift; $('inVtec').value = cfg.vtec; $('inTheme').value = cfg.theme; dlg.showModal(); };
+dlg.addEventListener('close', () => {
+  if (dlg.returnValue !== 'save') return;
+  const sh = parseInt($('inShift').value, 10), vt = parseInt($('inVtec').value, 10);
+  if (sh >= 4000 && sh <= 8600) cfg.shift = sh;
+  if (vt >= 3000 && vt <= 7000) cfg.vtec = vt;
+  cfg.theme = $('inTheme').value; saveCfg(); applyTheme(); toast('Настройки сохранены');
+});
+})();
+</script>
+</body>
+</html>
