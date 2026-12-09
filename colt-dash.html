@@ -603,6 +603,16 @@ function gearTable() {
   // заново выученная таблица (например, после смены колёс) важнее вшитой
   return gearRpk.length >= NGEARS ? gearRpk : COLT_RPK;
 }
+// Передача «на лету»: на первой при разгоне скорость растёт так быстро, что отношение оборотов
+// к скорости не успевает стать стабильным. Для эконометра берём ближайшую передачу с допуском шире.
+function looseGear() {
+  const tb = gearTable();
+  if (!tb || S.speed < 5 || S.rpm < 900) return null;
+  const k = S.rpm / S.speed;
+  let best = -1, err = 1;
+  tb.forEach((r, i) => { const e = Math.abs(Math.log(k / r)); if (e < err) { err = e; best = i; } });
+  return err < 0.12 ? best + 1 : null;
+}
 function gearGuess() {
   if (S.speed < 5 || S.rpm < 700) return null;
   if (mode === 'demo') return sim.gear;
@@ -635,7 +645,7 @@ function recGear(now) {
         }
       } else {
         // эко: самая высокая передача, на которой мотор ещё нормально тянет; переключаться рано
-        const minR = thr > 70 ? 2500 : thr > 35 ? 2000 : 1600;
+        const minR = thr > 70 ? 2500 : thr > 35 ? 2000 : 1500;
         const ok = cand.filter(c => c.r >= minR);
         best = ok.length ? ok[ok.length - 1].g : cand[0].g;
         // вниз советуем, только когда текущая передача действительно не тянет
@@ -676,16 +686,23 @@ function ecoScore(g, rec) {
   let pen = 0;
   // резкое торможение — энергия разгона ушла в тормоза
   if (accel < -3.5) pen += 2; else if (accel < -2.5) pen += 1;
-  if (t < 3) return Math.max(1, 5 - pen);             // накат: топливо почти не тратится
+  // накат: газ отпущен и машина не разгоняется — топливо почти не тратится
+  if (t < 3 && accel <= 0.3) return Math.max(1, 5 - pen);
   // резкий разгон
   if (accel > 2.5) pen += 2; else if (accel > 1.5) pen += 1;
   // обогащение: под большой нагрузкой ЭБУ переходит в «открытый цикл» и специально льёт лишнее топливо,
   // чтобы защитить мотор. Энергичный разгон без обогащения не штрафуем — он экономичнее вялого.
   if (S.fuelSys === 4) pen += 2;
   else if (S.fuelSys == null && t > 85) pen += 1;    // если ЭБУ не сообщает режим — по почти полной педали
-  // передача: можно ехать выше
-  if (rec && g && rec > g) pen += Math.min(2, rec - g);
-  else if (!gearTable() && S.rpm > 2600) pen += S.rpm > 3200 ? 2 : 1;   // пока передачи неизвестны — по оборотам
+  // передача: обороты выше нужного, а передача выше ещё нормально тянет.
+  // Считается сама по себе, а не по совету: в режиме «спорт» эконометр остаётся честным.
+  const tb = gearTable();
+  if (tb && g && g < tb.length && t < 70) {
+    let gp = 0;
+    if (S.speed * tb[g] >= 1300) gp = S.rpm > 2800 ? 2 : S.rpm > 2300 ? 1 : 0;              // можно на одну выше
+    if (g + 1 < tb.length && S.speed * tb[g + 1] >= 1600 && S.rpm > 2000) gp = Math.max(gp, 2); // можно сразу на две выше
+    pen += gp;
+  } else if (!tb && S.rpm > 2600 && t < 70) pen += S.rpm > 3200 ? 2 : 1;   // пока передачи неизвестны — по оборотам
   // лишние обороты без активного разгона
   if (S.rpm > 4000 && t < 70) pen += 1;
   // высокая скорость: сопротивление воздуха растёт как квадрат скорости
@@ -795,7 +812,7 @@ setInterval(() => {
   engineWatch(now);
   trackAccel(now);
   curRec = mode === 'off' ? null : recGear(now);
-  const raw = ecoScore(gearGuess(), curRec);
+  const raw = ecoScore(gearGuess() ?? looseGear(), curRec);
   // сглаживание ~3 с: одно движение педали не меняет оценку сразу
   ecoS = raw == null ? null : ecoS == null ? raw : ecoS + (raw - ecoS) * Math.min(1, dt / 3);
   if (ecoS != null) { trip.ecoSum += ecoS * dt; trip.ecoT += dt; }
