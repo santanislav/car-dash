@@ -455,7 +455,9 @@ const DISP = 1.332;        // 4A90, л
 const NGEARS = 5;
 // передаточные числа приложение выучивает само по ходу езды;
 // в демо используются примерные (об/мин на 1 км/ч)
-const DEMO_RPK = [128, 72, 50, 38, 31];
+// Об/мин на 1 км/ч для каждой передачи этого Colt — выучено на реальной машине 9.12.2026
+const COLT_RPK = [150, 79, 51, 38, 30];
+const DEMO_RPK = COLT_RPK;
 const kmh = (rpm, g) => rpm / DEMO_RPK[g-1];
 const rpmAt = (speed, g) => speed * DEMO_RPK[g-1];
 
@@ -588,13 +590,8 @@ findGears();
 // по самой высокой понимаем, пятая это или нет (на 5-й 100 км/ч — это около 3000 об/мин).
 function gearTable() {
   if (mode === 'demo') return DEMO_RPK;
-  const t = gearRpk;
-  if (t.length >= NGEARS) return t;
-  if (t.length === NGEARS - 1) {
-    const topIsFifth = t[t.length - 1] * 100 <= 3300;
-    return topIsFifth ? [+(t[0] * 1.75).toFixed(1), ...t] : [...t, +(t[t.length - 1] / 1.22).toFixed(1)];
-  }
-  return null;
+  // заново выученная таблица (например, после смены колёс) важнее вшитой
+  return gearRpk.length >= NGEARS ? gearRpk : COLT_RPK;
 }
 function gearGuess() {
   if (S.speed < 5 || S.rpm < 700) return null;
@@ -1724,13 +1721,10 @@ $('btnDemo').onclick = () => mode === 'demo' ? stopDemo() : startDemo();
 $('btnReset').onclick = () => { peakRpm = 0; peakSpeed = 0; $('pkRpm').textContent = '0'; $('pkSpeed').textContent = '0'; };
 const dlg = $('dlg');
 function gearInfo() {
+  const fmtT = t => t.map(v => v.toFixed(0)).join(' · ');
   $('gearLearnInfo').textContent = gearRpk.length >= NGEARS
-    ? 'Выучены все 5. Об/мин на 1 км/ч: ' + gearRpk.map(v => v.toFixed(0)).join(' · ')
-    : gearRpk.length === NGEARS - 1
-      ? 'Выучено 4 из 5, недостающую приложение достроило само. Об/мин на 1 км/ч: ' + gearTable().map(v => v.toFixed(0)).join(' · ')
-    : gearRpk.length
-      ? `Выучено ${gearRpk.length} из 5. Номер передачи появится, когда выучится 4.`
-      : 'Ещё не выучены. Приложение запоминает их само за пару поездок по городу и трассе.';
+    ? 'Используется выученная таблица. Об/мин на 1 км/ч: ' + fmtT(gearRpk) + '. Вшитая: ' + fmtT(COLT_RPK) + '.'
+    : 'Используется вшитая таблица твоего Colt. Об/мин на 1 км/ч: ' + fmtT(COLT_RPK) + '. Если поменяешь размер колёс, нажми «Выучить заново»: пока учится новая, работает вшитая.';
 }
 $('btnGearReset').onclick = () => {
   gearHist = gearHist.map(() => 0); gearRpk = [];
