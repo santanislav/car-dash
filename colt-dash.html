@@ -615,15 +615,14 @@ function recGear(now) {
     const maxR = cold ? 3500 : cfg.shift - 200;
     const cand = t.map((k, i) => ({ g: i + 1, r: S.speed * k })).filter(c => c.r <= maxR);
     if (cand.length) {
-      if (thr > 70 && !cold) {
-        // активный разгон: передача, где обороты ближе всего к зоне мощности
-        best = cand.reduce((a, c) => Math.abs(c.r - 5300) < Math.abs(a.r - 5300) ? c : a).g;
-      } else {
-        // спокойно — самая высокая передача без «тупления»; умеренно — с запасом тяги
-        const minR = thr > 35 ? 2500 : 1700;
-        const ok = cand.filter(c => c.r >= minR);
-        best = ok.length ? ok[ok.length - 1].g : cand[0].g;
-      }
+      // Экономичная стратегия: самая высокая передача, на которой мотор ещё нормально тянет.
+      // Даже при сильном разгоне выгоднее переключаться рано (около 2500–3000), чем крутить до зоны мощности.
+      const minR = thr > 70 ? 2500 : thr > 35 ? 2000 : 1600;
+      const ok = cand.filter(c => c.r >= minR);
+      best = ok.length ? ok[ok.length - 1].g : cand[0].g;
+      // вниз советуем, только когда текущая передача действительно не тянет
+      const g = gearGuess();
+      if (g && best < g && S.speed * t[g - 1] >= (thr > 70 ? 1700 : 1300)) best = g;
     }
   }
   // показываем совет, только если он держится 1,2 с — без мигания
