@@ -99,6 +99,10 @@ button,input,select{font:inherit;color:inherit}
 .tile .v{font-size:28px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tile .v small,.big-num small{font-size:13px;font-weight:400;color:var(--muted);margin-left:3px}
 .tile.big .v{font-size:44px}
+#tGear{cursor:pointer}
+#vStyle{font-weight:700}
+#vStyle.sport{color:var(--red)}
+#vStyle.eco{color:var(--ok)}
 .rec{font-size:.6em;font-weight:800;margin-left:10px;white-space:nowrap}
 .rec.up{color:var(--ok)}
 .rec.down{color:var(--amber)}
@@ -221,7 +225,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
     </div>
     <div class="tiles">
       <div class="tile big"><div class="k">Скорость</div><div class="v" id="vSpeed">0<small>км/ч</small></div></div>
-      <div class="tile big"><div class="k">Передача</div><div class="v"><span id="vGear">–</span><span class="rec" id="vRec"></span></div></div>
+      <div class="tile big" id="tGear" role="button" tabindex="0" aria-label="Передача, нажми, чтобы сменить режим совета"><div class="k">КПП · <span id="vStyle"></span></div><div class="v"><span id="vGear">–</span><span class="rec" id="vRec"></span></div></div>
       <div class="tile"><div class="k">Дроссель</div><div class="v" id="vThr">0<small>%</small></div></div>
       <div class="tile" id="tCool"><div class="k">Охлаждающая</div><div class="v" id="vCool">–</div></div>
       <div class="tile"><div class="k">Впуск</div><div class="v" id="vIat">–</div></div>
@@ -371,6 +375,12 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 <dialog id="dlg">
   <form method="dialog">
     <h2>Настройки</h2>
+    <label for="inStyle">Совет по передаче</label>
+    <select id="inStyle">
+      <option value="eco">Эко: переключаться рано, экономить топливо</option>
+      <option value="sport">Спорт: держать мотор в зоне мощности</option>
+    </select>
+    <div class="hint">Быстро переключить можно и тапом по плитке «Передача».</div>
     <label for="inShift">Обороты переключения</label>
     <input id="inShift" type="number" inputmode="numeric" min="4000" max="8600" step="100">
     <div class="hint">На этих оборотах шкала вспыхивает красным. Отсечка K20Z4 около 8200–8300.</div>
@@ -442,7 +452,7 @@ const LS = {
   get(k, d) { try { const s = localStorage.getItem('fn2dash-' + k); return s ? JSON.parse(s) : d; } catch (e) { return d; } },
   set(k, v) { if (window.__memLock) return; try { localStorage.setItem('fn2dash-' + k, JSON.stringify(v)); if (k !== 'tab' && k !== 'savedAt') localStorage.setItem('fn2dash-savedAt', String(Date.now())); } catch (e) {} }
 };
-const DEF = { shift: 7800, vtec: 5600, theme: 'auto', fuelK: 1, sinceFill: 0 };
+const DEF = { style: 'sport', shift: 7800, vtec: 5600, theme: 'auto', fuelK: 1, sinceFill: 0 };
 let cfg = { ...DEF, ...LS.get('cfg', {}) };
 const saveCfg = () => LS.set('cfg', cfg);
 function applyTheme() {
@@ -552,14 +562,22 @@ function recGear(now) {
     const maxR = cold ? 4000 : cfg.shift - 200;
     const cand = GEAR_RPK.map((k, i) => ({ g: i + 1, r: S.speed * k })).filter(c => c.r <= maxR);
     if (cand.length) {
-      if (thr > 70 && !cold) {
-        // атака: передача, где обороты ближе всего к пику K20 (около 7000)
-        best = cand.reduce((a, c) => Math.abs(c.r - 7000) < Math.abs(a.r - 7000) ? c : a).g;
+      if (cfg.style === 'sport') {
+        // спорт: при сильном газе — передача, где обороты ближе к зоне мощности
+        if (thr > 70 && !cold) best = cand.reduce((a, c) => Math.abs(c.r - 7000) < Math.abs(a.r - 7000) ? c : a).g;
+        else {
+          const minR = thr > 35 ? 2800 : 1800;
+          const ok = cand.filter(c => c.r >= minR);
+          best = ok.length ? ok[ok.length - 1].g : cand[0].g;
+        }
       } else {
-        // спокойно — самая высокая передача без «тупления»; умеренно — с запасом тяги
-        const minR = thr > 35 ? 2800 : 1800;
+        // эко: самая высокая передача, на которой мотор ещё нормально тянет; переключаться рано
+        const minR = thr > 70 ? 2800 : thr > 35 ? 2200 : 1600;
         const ok = cand.filter(c => c.r >= minR);
         best = ok.length ? ok[ok.length - 1].g : cand[0].g;
+        // вниз советуем, только когда текущая передача действительно не тянет
+        const g = gearGuess(), tb = GEAR_RPK;
+        if (g && best < g && S.speed * tb[g - 1] >= (thr > 70 ? 1700 : 1300)) best = g;
       }
     }
   }
@@ -1443,6 +1461,19 @@ $('inMemFile').onchange = async () => {
   } catch (e) { toast('Не удалось прочитать файл копии'); }
 };
 
+// ================= режим совета: эко / спорт =================
+function showStyle() {
+  const el = $('vStyle'); el.textContent = cfg.style === 'sport' ? 'спорт' : 'эко'; el.className = cfg.style === 'sport' ? 'sport' : 'eco';
+}
+function toggleStyle() {
+  cfg.style = cfg.style === 'sport' ? 'eco' : 'sport'; saveCfg(); showStyle();
+  recCand = null; recShown = null;
+  toast(cfg.style === 'sport' ? 'Совет по передаче: спорт — держим мотор в зоне мощности' : 'Совет по передаче: эко — переключаемся рано');
+}
+$('tGear').addEventListener('click', toggleStyle);
+$('tGear').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStyle(); } });
+showStyle();
+
 // ================= fuel calibration & export =================
 $('btnEndTrip').onclick = () => { if (mode !== 'off') endTrip(true); };
 $('btnRefuel').onclick = () => {
@@ -1492,7 +1523,7 @@ setInterval(keepAwake, 5000);
 document.addEventListener('pointerdown', keepAwake, { passive: true });
 let lastTap = 0;
 $('view-drive').addEventListener('pointerup', e => {
-  if (e.target.closest('button')) return;
+  if (e.target.closest('button, #tGear')) return;
   const now = performance.now();
   if (now - lastTap < 350) { lastTap = 0; toggleFullscreen(); } else lastTap = now;
 });
@@ -1512,12 +1543,13 @@ $('btnConnect').onclick = () => mode === 'live' ? disconnect() : connect();
 $('btnDemo').onclick = () => mode === 'demo' ? stopDemo() : startDemo();
 $('btnReset').onclick = () => { peakRpm = 0; peakSpeed = 0; $('pkRpm').textContent = '0'; $('pkSpeed').textContent = '0'; };
 const dlg = $('dlg');
-$('btnSettings').onclick = () => { $('inShift').value = cfg.shift; $('inVtec').value = cfg.vtec; $('inTheme').value = cfg.theme; dlg.showModal(); };
+$('btnSettings').onclick = () => { $('inShift').value = cfg.shift; $('inVtec').value = cfg.vtec; $('inTheme').value = cfg.theme; $('inStyle').value = cfg.style; dlg.showModal(); };
 dlg.addEventListener('close', () => {
   if (dlg.returnValue !== 'save') return;
   const sh = parseInt($('inShift').value, 10), vt = parseInt($('inVtec').value, 10);
   if (sh >= 4000 && sh <= 8600) cfg.shift = sh;
   if (vt >= 3000 && vt <= 7000) cfg.vtec = vt;
+  cfg.style = $('inStyle').value === 'sport' ? 'sport' : 'eco'; showStyle();
   cfg.theme = $('inTheme').value; saveCfg(); applyTheme(); toast('Настройки сохранены');
 });
 })();
